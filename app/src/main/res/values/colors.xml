@@ -1,0 +1,7 @@
+<resources>
+    <color name="hikari_primary">#FF7AA2</color>
+    <color name="hikari_primary_dark">#E85C88</color>
+    <color name="hikari_accent">#7AD7FF</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+</resources>

@@ -30,6 +30,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.ChatInputActivity"
+            android:exported="false"
+            android:theme="@style/Theme.HikariPocketCompanion.Dialog"
+            android:excludeFromRecents="true" />
+
         <!-- Service overlay: implementasi di tahap berikutnya -->
         <service
             android:name=".service.OverlayService"

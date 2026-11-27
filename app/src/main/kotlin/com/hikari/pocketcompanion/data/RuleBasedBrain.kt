@@ -1,6 +1,7 @@
 package com.hikari.pocketcompanion.data
 
 import com.hikari.pocketcompanion.model.CompanionMessage
+import com.hikari.pocketcompanion.model.MessageSender
 import kotlin.random.Random
 
 /**
@@ -17,6 +18,8 @@ class RuleBasedBrain(
             "Aku di sini~ coba ketik sesuatu ya.",
             "Hmm? Aku belum dengar pesanmu."
         )
+
+        val lastUser = history.lastOrNull { it.sender == MessageSender.USER }?.text?.lowercase().orEmpty()
 
         return when {
             containsAny(text, "halo", "hai", "hi", "hello", "pagi", "siang", "sore", "malam") ->
@@ -41,25 +44,53 @@ class RuleBasedBrain(
                     "Hehe, anytime! ✨"
                 )
 
-            containsAny(text, "sedih", "capek", "lelah", "bad mood") ->
+            containsAny(text, "sedih", "capek", "lelah", "bad mood", "stres", "stress") ->
                 pick(
                     "Aku ikut dengerin ya. Pelan-pelan aja, kamu nggak sendirian.",
-                    "Kalau kamu capek, istirahat sebentar itu nggak apa-apa kok."
+                    "Kalau kamu capek, istirahat sebentar itu nggak apa-apa kok.",
+                    "Tarik napas dulu ya... aku di sini nemenin kamu."
                 )
 
-            containsAny(text, "senang", "happy", "bahagia") ->
+            containsAny(text, "senang", "happy", "bahagia", "asik", "seru") ->
                 pick(
                     "Yay! Aku ikut senang dengernya!",
                     "Wah, bagus banget! Semoga harimu terus ceria~"
                 )
 
-            containsAny(text, "bantu", "help", "bisa apa") ->
-                "Saat ini aku bisa ngobrol sederhana, nemenin kamu, dan nanti bisa mengontrol overlay companion. Fitur AI lanjutan bisa ditambahkan bertahap."
+            containsAny(text, "bantu", "help", "bisa apa", "fitur") ->
+                "Aku bisa nemenin chat sederhana, tampil sebagai overlay, digeser, dan disimpan posisinya. Nanti aku bisa dihubungkan ke AI yang lebih pintar."
+
+            containsAny(text, "lagi apa", "ngapain") ->
+                pick(
+                    "Aku lagi standby di layar kamu~",
+                    "Lagi nemenin kamu dong!"
+                )
+
+            containsAny(text, "love", "sayang", "suka kamu") ->
+                pick(
+                    "Hehe, aku juga senang sama kamu~",
+                    "Makasih! Aku bakal tetap nemenin kamu."
+                )
+
+            containsAny(text, "bye", "dadah", "sampai jumpa", "keluar") ->
+                pick(
+                    "Sampai jumpa! Aku tunggu kamu lagi ya~",
+                    "Dadah! Jangan lupa istirahat."
+                )
+
+            containsAny(text, "overlay", "layar", "mengambang") ->
+                "Aku bisa tampil mengambang di atas aplikasi lain. Kamu bisa geser aku, tekan Chat, atau tutup dari tombol X."
 
             text.endsWith("?") ->
                 pick(
-                    "Pertanyaan menarik! Untuk sekarang aku masih versi ringan, tapi aku coba bantu sebisaku.",
+                    "Pertanyaan menarik! Aku masih versi ringan, tapi aku coba bantu sebisaku.",
                     "Hmm, aku belum punya jawaban pasti. Coba ceritakan lebih detail ya."
+                )
+
+            lastUser.contains("capek") || lastUser.contains("sedih") ->
+                pick(
+                    "Aku masih di sini ya. Mau cerita lebih lanjut?",
+                    "Semoga kamu merasa sedikit lebih baik sekarang."
                 )
 
             else ->

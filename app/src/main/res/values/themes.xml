@@ -3,4 +3,9 @@
         <item name="colorPrimary">@color/hikari_primary</item>
         <item name="colorSecondary">@color/hikari_accent</item>
     </style>
+
+    <style name="Theme.HikariPocketCompanion.Dialog" parent="Theme.Material3.DayNight.Dialog.Alert">
+        <item name="colorPrimary">@color/hikari_primary</item>
+        <item name="colorSecondary">@color/hikari_accent</item>
+    </style>
 </resources>

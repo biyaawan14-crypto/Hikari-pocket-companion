@@ -9,17 +9,21 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.TextView
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.RuleBasedBrain
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.MessageSender
+import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.util.NotificationHelper
+import com.hikari.pocketcompanion.util.OverlayPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Foreground service yang menampilkan overlay karakter.
@@ -29,6 +33,9 @@ class OverlayService : Service() {
     companion object {
         const val ACTION_START = "com.hikari.pocketcompanion.action.START_OVERLAY"
         const val ACTION_STOP = "com.hikari.pocketcompanion.action.STOP_OVERLAY"
+        const val ACTION_CHAT = "com.hikari.pocketcompanion.action.CHAT"
+        const val EXTRA_CHAT_MESSAGE = "extra_chat_message"
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -40,6 +47,7 @@ class OverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,6 +57,10 @@ class OverlayService : Service() {
                 stopOverlay()
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_CHAT -> {
+                val msg = intent.getStringExtra(EXTRA_CHAT_MESSAGE).orEmpty()
+                if (msg.isNotBlank()) handleUserMessage(msg)
             }
             else -> startOverlay()
         }
@@ -77,15 +89,80 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 300
+            x = OverlayPrefs.getX(this@OverlayService, 100)
+            y = OverlayPrefs.getY(this@OverlayService, 300)
         }
 
+        bindOverlayActions(view)
         attachDrag(view, params)
-        attachTap(view)
+
+        val bubble = view.findViewById<TextView>(R.id.characterBubble)
+        bubble.text = OverlayPrefs.getLastMessage(this)
 
         overlayView = view
+        layoutParams = params
         windowManager?.addView(view, params)
+    }
+
+    private fun bindOverlayActions(view: View) {
+        val bubble = view.findViewById<TextView>(R.id.characterBubble)
+        val close = view.findViewById<TextView>(R.id.btnCloseOverlay)
+        val chat = view.findViewById<Button>(R.id.btnChat)
+        val anim = view.findViewById<Button>(R.id.btnIdle)
+        val character = view.findViewById<View>(R.id.characterImage)
+
+        close.setOnClickListener {
+            stopOverlay()
+            stopSelf()
+        }
+
+        chat.setOnClickListener {
+            val i = Intent(this, ChatInputActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(i)
+        }
+
+        anim.setOnClickListener {
+            playIdleAnimation(character)
+            bubble.text = "Hehe~ aku lagi gerak!"
+        }
+
+        character.setOnClickListener {
+            handleUserMessage("Halo Hikari")
+        }
+    }
+
+    private fun handleUserMessage(text: String) {
+        val bubble = overlayView?.findViewById<TextView>(R.id.characterBubble) ?: return
+        history.add(CompanionMessage(text, MessageSender.USER))
+        bubble.text = "..."
+        serviceScope.launch {
+            val reply = brain.reply(text, history.toList())
+            history.add(CompanionMessage(reply, MessageSender.HIKARI))
+            bubble.text = reply
+            OverlayPrefs.saveLastMessage(this@OverlayService, reply)
+        }
+    }
+
+    private fun playIdleAnimation(target: View) {
+        target.animate().cancel()
+        target.animate()
+            .scaleX(1.05f).scaleY(1.05f)
+            .setDuration(150)
+            .withEndAction {
+                target.animate()
+                    .scaleX(1f).scaleY(1f)
+                    .setDuration(150)
+                    .withEndAction {
+                        target.animate()
+                            .translationYBy(-12f)
+                            .setDuration(180)
+                            .withEndAction {
+                                target.animate().translationYBy(12f).setDuration(180).start()
+                            }.start()
+                    }.start()
+            }.start()
     }
 
     private fun attachDrag(view: View, params: WindowManager.LayoutParams) {
@@ -108,30 +185,20 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) moved = true
+                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
                     params.x = initialX + dx
                     params.y = initialY + dy
                     windowManager?.updateViewLayout(v, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) v.performClick()
+                    OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                    if (!moved) {
+                        view.findViewById<View>(R.id.characterImage).performClick()
+                    }
                     true
                 }
                 else -> false
-            }
-        }
-    }
-
-    private fun attachTap(view: View) {
-        val bubble = view.findViewById<TextView>(R.id.characterBubble)
-        view.setOnClickListener {
-            val userText = "Halo Hikari"
-            history.add(CompanionMessage(userText, MessageSender.USER))
-            serviceScope.launch {
-                val reply = brain.reply(userText, history.toList())
-                history.add(CompanionMessage(reply, MessageSender.HIKARI))
-                bubble.text = reply
             }
         }
     }
@@ -145,6 +212,7 @@ class OverlayService : Service() {
             }
         }
         overlayView = null
+        layoutParams = null
         windowManager = null
         isRunning = false
     }

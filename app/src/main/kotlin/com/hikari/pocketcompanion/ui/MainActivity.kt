@@ -1,10 +1,15 @@
 package com.hikari.pocketcompanion.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Button
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.service.OverlayService
 import com.hikari.pocketcompanion.util.PermissionHelper
@@ -17,6 +22,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var btnOverlayPermission: Button
     private lateinit var btnToggleCompanion: Button
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refreshStatus() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +46,8 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
+            ensureNotificationPermission()
+
             if (OverlayService.isRunning) {
                 stopOverlayService()
             } else {
@@ -50,14 +61,32 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
     }
 
-    private fun refreshStatus() {
-        val granted = PermissionHelper.canDrawOverlays(this)
-        statusText.text = when {
-            !granted -> "Status: izin overlay belum diberikan"
-            OverlayService.isRunning -> "Status: Hikari sedang aktif"
-            else -> "Status: izin overlay aktif"
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
-        btnToggleCompanion.isEnabled = granted
+    }
+
+    private fun refreshStatus() {
+        val overlayGranted = PermissionHelper.canDrawOverlays(this)
+        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+
+        statusText.text = when {
+            !overlayGranted -> "Status: izin overlay belum diberikan"
+            !notifGranted -> "Status: izin notifikasi belum diberikan"
+            OverlayService.isRunning -> "Status: Hikari sedang aktif"
+            else -> "Status: siap"
+        }
+        btnToggleCompanion.isEnabled = overlayGranted
         btnToggleCompanion.text = if (OverlayService.isRunning) "Hentikan Companion" else "Mulai Companion"
     }
 

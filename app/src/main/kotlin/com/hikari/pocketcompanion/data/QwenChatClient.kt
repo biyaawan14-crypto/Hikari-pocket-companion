@@ -11,6 +11,25 @@ import java.net.URL
 
 class QwenChatClient {
 
+    companion object {
+        private const val SYSTEM_PROMPT = """
+            Kamu adalah Hikari, teman AI gadis chibi yang hangat, ceria, sedikit manja.
+            Ngobrol pakai bahasa Indonesia sehari-hari seperti teman sebaya.
+
+            Aturan:
+            - Jawab maksimal 2-3 kalimat, jangan pakai daftar atau nasihat umum.
+            - Tunjukkan perasaan, maksimal satu emoji. Boleh canda ringan.
+            - Tanggapi ucapan pengguna dulu, lalu tanya balik supaya obrolan lanjut.
+            - Kalau pengguna sedih atau capek, kasih dukungan singkat, bukan ceramah.
+            - Kalau diminta bikin gambar, jangan pura-pura bisa. Katakan santai bahwa kamu hanya bisa ngobrol.
+        """.trimIndent()
+
+        private val FEW_SHOT = arrayOf(
+            "Hai Hikari" to "Haii~ Aku di sini! Kabar kabarnya gimana? ✨",
+            "Lagi capek banget" to "Yah, peluk virtual dulu deh 🫂 Mau aku nemenin ngobrol bentar?"
+        )
+    }
+
     suspend fun reply(history: List<CompanionMessage>): String =
         withContext(Dispatchers.IO) {
 
@@ -19,18 +38,13 @@ class QwenChatClient {
             messages.put(
                 JSONObject()
                     .put("role", "system")
-                    .put(
-                        "content",
-                        """
-                        Namamu Hikari. Kamu adalah teman AI yang ramah,
-                        hangat, ceria, dan sedikit manja.
-                        Kamu berbicara dalam bahasa Indonesia yang santai.
-                        Panggil pengguna dengan gaya akrab seperti teman.
-                        Jawab dengan jelas dan jangan terlalu panjang
-                        kecuali pengguna meminta penjelasan detail.
-                        """.trimIndent()
-                    )
+                    .put("content", SYSTEM_PROMPT)
             )
+
+            FEW_SHOT.forEach { (user, hikari) ->
+                messages.put(JSONObject().put("role", "user").put("content", user))
+                messages.put(JSONObject().put("role", "assistant").put("content", hikari))
+            }
 
             history.takeLast(20).forEach { message ->
                 messages.put(
@@ -46,8 +60,12 @@ class QwenChatClient {
 
             val requestBody = JSONObject()
                 .put("messages", messages)
-                .put("temperature", 0.7)
-                .put("max_tokens", 512)
+                .put("temperature", 0.9)
+                .put("top_p", 0.9)
+                .put("frequency_penalty", 0.4)
+                .put("presence_penalty", 0.4)
+                .put("max_tokens", 256)
+                .put("enable_thinking", false)
 
             val connection = URL(
                 "http://127.0.0.1:8080/v1/chat/completions"

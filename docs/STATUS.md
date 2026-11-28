@@ -6,8 +6,9 @@ Pembaruan: 2026-11-28 (batch Moko-inspired)
 
 - Fondasi proyek Android native Kotlin (minSdk 31, targetSdk 34).
 - UI utama: izin overlay, izin notifikasi (Android 13+), start/stop companion.
-- Overlay mengambang: karakter 3D (`assets/hikari.glb`, Kawaii Avatar CC-BY oleh Miaru3d), drag/geser, simpan posisi, close, minimize/expand.
+- Overlay mengambang: karakter `hikaripocket.png`, drag/geser, simpan posisi, close, minimize/expand.
 - **Animasi:** auto-walk bolak-balik di layar, lompat dengan efek pseudo-3D (rotationX/Y, squash/stretch), bobbing jalan.
+- Aset `kawaii_avatar.glb` (CC-BY Miaru3d) tersimpan di `app/src/main/assets/` untuk integrasi 3D berikutnya.
 - **Status karakter (inspirasi companion virtual):** Hunger, Fun, Energy, Mood, Affection; decay berkala; tersimpan di SharedPreferences.
 - **Interaksi:** Feed, Play, Rest, Chat, Jump, Walk toggle, tap karakter, komentar spontan berdasarkan status.
 - **AI lokal state-aware:** `CompanionBrain` + `RuleBasedBrain` merespons berdasarkan status/riwayat; mudah diganti ke LLM.

@@ -40,11 +40,14 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <io.github.sceneview.SceneView
+        <ImageView
             android:id="@+id/characterImage"
-            android:layout_width="160dp"
-            android:layout_height="180dp"
-            android:background="@android:color/transparent" />
+            android:layout_width="130dp"
+            android:layout_height="150dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="@string/app_name"
+            android:scaleType="fitCenter"
+            android:src="@drawable/hikaripocket" />
 
         <TextView
             android:id="@+id/statusText"

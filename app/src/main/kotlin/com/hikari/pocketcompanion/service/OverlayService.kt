@@ -63,12 +63,14 @@ class OverlayService : Service() {
     private var characterView: View? = null
     private var characterParams: WindowManager.LayoutParams? = null
     private var hudView: View? = null
+    private var chatBubbleView: View? = null
 
     private var stats: CharacterStats = CharacterStats()
     private var tickJob: Job? = null
     private var walkJob: Job? = null
     private var blinkJob: Job? = null
     private var bubbleJob: Job? = null
+    private var chatBubbleJob: Job? = null
     private var activityJob: Job? = null
 
     private var currentActivity = HikariActivity.IDLE
@@ -149,13 +151,31 @@ class OverlayService : Service() {
 
         bindCharacterActions(charView)
         bindHudActions(hud)
-        attachDrag(charView, charParams)
+        attachDrag(charView.findViewById(R.id.characterImage), charView, charParams)
 
         characterView = charView
         characterParams = charParams
         hudView = hud
         windowManager?.addView(charView, charParams)
         windowManager?.addView(hud, hudParams)
+
+        // Bubble chat terpisah, diletakkan lebih ke bawah dan tidak ikut karakter.
+        val chatBubble = inflater.inflate(R.layout.overlay_chat_bubble, null)
+        val chatBubbleParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = -dp(112)
+        }
+        chatBubbleView = chatBubble
+        windowManager?.addView(chatBubble, chatBubbleParams)
 
         updateUi()
         applyHudExpanded(!OverlayPrefs.isMinimized(this))
@@ -231,12 +251,12 @@ class OverlayService : Service() {
     private fun handleUserMessage(text: String) {
         history.add(CompanionMessage(text, MessageSender.USER))
         enterActivity(HikariActivity.TALK, manual = true)
-        showBubble("...")
+        showChatBubble("...")
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
         serviceScope.launch {
             val reply = brain.reply(text, history.toList(), stats)
             history.add(CompanionMessage(reply, MessageSender.HIKARI))
-            showBubble(reply)
+            showChatBubble(reply)
             OverlayPrefs.saveLastMessage(this@OverlayService, reply)
             saveStats()
             updateUi()
@@ -396,6 +416,17 @@ class OverlayService : Service() {
         bubbleJob?.cancel()
         bubbleJob = serviceScope.launch {
             delay(3200)
+            bubble.visibility = View.GONE
+        }
+    }
+
+    private fun showChatBubble(text: String) {
+        val bubble = chatBubbleView ?: return
+        bubble.findViewById<TextView>(R.id.chatBubbleText).text = text
+        bubble.visibility = View.VISIBLE
+        chatBubbleJob?.cancel()
+        chatBubbleJob = serviceScope.launch {
+            delay(9_000)
             bubble.visibility = View.GONE
         }
     }
@@ -589,14 +620,14 @@ class OverlayService : Service() {
         }.start()
     }
 
-    private fun attachDrag(view: View, params: WindowManager.LayoutParams) {
+    private fun attachDrag(target: View, root: View, params: WindowManager.LayoutParams) {
         var initialX = 0
         var initialY = 0
         var touchX = 0f
         var touchY = 0f
         var moved = false
 
-        view.setOnTouchListener { v, event ->
+        val dragListener = View.OnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x; initialY = params.y
@@ -610,7 +641,7 @@ class OverlayService : Service() {
                     if (abs(dx) > 8 || abs(dy) > 8) moved = true
                     params.x = initialX + dx
                     params.y = initialY + dy
-                    windowManager?.updateViewLayout(v, params)
+                    windowManager?.updateViewLayout(root, params)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -618,13 +649,16 @@ class OverlayService : Service() {
                     autoWalkPausedUntil = System.currentTimeMillis() + 2500
                     OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
                     if (!moved && event.actionMasked == MotionEvent.ACTION_UP) {
-                        view.findViewById<View>(R.id.characterImage).performClick()
+                        target.performClick()
                     }
                     true
                 }
                 else -> false
             }
         }
+
+        target.setOnTouchListener(dragListener)
+        root.findViewById<View>(R.id.characterBubble)?.setOnTouchListener(dragListener)
     }
 
     private fun saveStats() { OverlayPrefs.saveStats(this, stats) }
@@ -633,13 +667,16 @@ class OverlayService : Service() {
         tickJob?.cancel(); tickJob = null
         blinkJob?.cancel(); blinkJob = null
         bubbleJob?.cancel(); bubbleJob = null
+        chatBubbleJob?.cancel(); chatBubbleJob = null
         activityJob?.cancel(); activityJob = null
         stopAutoWalk()
         characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         hudView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        chatBubbleView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         characterView = null
         characterParams = null
         hudView = null
+        chatBubbleView = null
         windowManager = null
         isRunning = false
     }

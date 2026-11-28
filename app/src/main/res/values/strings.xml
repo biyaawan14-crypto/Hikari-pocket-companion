@@ -15,4 +15,7 @@
     <string name="stat_hunger">Kenyang</string>
     <string name="stat_fun">Senang</string>
     <string name="stat_energy">Energi</string>
+    <string name="action_drink">🥤</string>
+    <string name="action_dance">💃</string>
+    <string name="action_random">🎲 Acak</string>
 </resources>

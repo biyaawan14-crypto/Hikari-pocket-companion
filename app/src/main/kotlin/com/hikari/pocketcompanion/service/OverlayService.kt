@@ -14,12 +14,15 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.hikari.pocketcompanion.R
+import com.hikari.pocketcompanion.data.ActivityBrain
 import com.hikari.pocketcompanion.data.RuleBasedBrain
 import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
+import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
+import java.util.Calendar
 import com.hikari.pocketcompanion.util.NotificationHelper
 import com.hikari.pocketcompanion.util.OverlayPrefs
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +55,7 @@ class OverlayService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val brain = RuleBasedBrain()
+    private val activityBrain = ActivityBrain()
     private val history = mutableListOf<CompanionMessage>()
     private val random = Random.Default
 
@@ -65,6 +69,11 @@ class OverlayService : Service() {
     private var walkJob: Job? = null
     private var blinkJob: Job? = null
     private var bubbleJob: Job? = null
+    private var activityJob: Job? = null
+
+    private var currentActivity = HikariActivity.IDLE
+    private var activityEndsAt = 0L
+    private var activityFrame = 0
 
     private var isWalking = false
     private var walkDirection = 1 // 1 = kanan, -1 = kiri
@@ -153,6 +162,7 @@ class OverlayService : Service() {
         startTickLoop()
         startAutoWalk()
         startBlinkLoop()
+        startActivityLoop()
     }
 
     private fun characterImage(): ImageView? =
@@ -177,6 +187,9 @@ class OverlayService : Service() {
         val feed = view.findViewById<Button>(R.id.btnFeed)
         val play = view.findViewById<Button>(R.id.btnPlay)
         val rest = view.findViewById<Button>(R.id.btnRest)
+        val drink = view.findViewById<Button>(R.id.btnDrink)
+        val dance = view.findViewById<Button>(R.id.btnDance)
+        val shuffle = view.findViewById<Button>(R.id.btnRandom)
 
         toggle.setOnClickListener {
             applyHudExpanded(view.findViewById<View>(R.id.hudPanel).visibility != View.VISIBLE)
@@ -192,46 +205,32 @@ class OverlayService : Service() {
 
         jump.setOnClickListener {
             characterImage()?.let { playJumpAnimation(it) }
-            showBubble("Hop!~")
-            bumpInteraction(funDelta = 3, moodDelta = 1, energyDelta = -1)
+            enterActivity(HikariActivity.JUMP, manual = true)
         }
 
         walk.setOnClickListener {
-            if (isWalking) stopAutoWalk() else startAutoWalk()
-            showBubble(if (isWalking) "Aku jalan-jalan ya~" else "Oke, aku diam dulu.")
+            if (currentActivity == HikariActivity.WALK) {
+                enterActivity(HikariActivity.IDLE, manual = true)
+            } else {
+                enterActivity(HikariActivity.WALK, manual = true)
+            }
         }
 
-        feed.setOnClickListener {
-            stats = stats.copy(
-                hunger = (stats.hunger + 25).coerceAtMost(100),
-                mood = (stats.mood + 5).coerceAtMost(100),
-                affection = (stats.affection + 2).coerceAtMost(100)
-            ).clamped()
-            onStatsChanged("Nyam~ makasih makanannya! 🍙")
-        }
+        feed.setOnClickListener { enterActivity(HikariActivity.EAT, manual = true) }
+        drink.setOnClickListener { enterActivity(HikariActivity.DRINK, manual = true) }
+        play.setOnClickListener { enterActivity(HikariActivity.PLAY, manual = true) }
+        rest.setOnClickListener { enterActivity(HikariActivity.SLEEP, manual = true) }
+        dance.setOnClickListener { enterActivity(HikariActivity.DANCE, manual = true) }
 
-        play.setOnClickListener {
-            stats = stats.copy(
-                funLevel = (stats.funLevel + 20).coerceAtMost(100),
-                energy = (stats.energy - 5).coerceAtLeast(0),
-                mood = (stats.mood + 8).coerceAtMost(100),
-                affection = (stats.affection + 3).coerceAtMost(100)
-            ).clamped()
-            characterImage()?.let { playJumpAnimation(it) }
-            onStatsChanged("Yay! Main bareng itu seru banget~")
-        }
-
-        rest.setOnClickListener {
-            stats = stats.copy(
-                energy = (stats.energy + 25).coerceAtMost(100),
-                mood = (stats.mood + 3).coerceAtMost(100)
-            ).clamped()
-            onStatsChanged("Aku istirahat sebentar ya... rasanya lebih segar.")
+        shuffle.setOnClickListener {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            enterActivity(activityBrain.choose(stats, currentActivity, hour), manual = true)
         }
     }
 
     private fun handleUserMessage(text: String) {
         history.add(CompanionMessage(text, MessageSender.USER))
+        enterActivity(HikariActivity.TALK, manual = true)
         showBubble("...")
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
         serviceScope.launch {
@@ -242,14 +241,6 @@ class OverlayService : Service() {
             saveStats()
             updateUi()
         }
-    }
-
-    private fun onStatsChanged(message: String) {
-        OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
-        showBubble(message)
-        OverlayPrefs.saveLastMessage(this, message)
-        saveStats()
-        updateUi()
     }
 
     private fun bumpInteraction(
@@ -285,10 +276,13 @@ class OverlayService : Service() {
     }
 
     private fun startAutoWalk() {
-        if (isWalking) return
+        if (walkJob?.isActive == true) {
+            isWalking = true
+            hudView?.findViewById<Button>(R.id.btnWalk)?.text = "⏹"
+            return
+        }
         isWalking = true
         hudView?.findViewById<Button>(R.id.btnWalk)?.text = "⏹"
-        walkJob?.cancel()
         walkJob = serviceScope.launch {
             var step = 0
             while (isActive && isWalking) {
@@ -296,7 +290,9 @@ class OverlayService : Service() {
                 val view = characterView ?: continue
                 val params = characterParams ?: continue
                 val character = characterImage() ?: continue
-                if (isDragging || System.currentTimeMillis() < autoWalkPausedUntil) continue
+                if (currentActivity != HikariActivity.WALK || isDragging ||
+                    System.currentTimeMillis() < autoWalkPausedUntil
+                ) continue
 
                 val screenW = resources.displayMetrics.widthPixels
                 val width = view.width.takeIf { it > 0 } ?: dp(110)
@@ -407,7 +403,7 @@ class OverlayService : Service() {
     private fun updateUi() {
         val view = hudView ?: return
         view.findViewById<TextView>(R.id.statusText).text =
-            "Hikari • ${moodLabel()} • Aff ${stats.affection}%"
+            "Hikari • ${currentActivity.label} • ♥${stats.affection}%"
         view.findViewById<ProgressBar>(R.id.barHunger).progress = stats.hunger
         view.findViewById<ProgressBar>(R.id.barFun).progress = stats.funLevel
         view.findViewById<ProgressBar>(R.id.barEnergy).progress = stats.energy
@@ -424,9 +420,95 @@ class OverlayService : Service() {
         else -> R.drawable.hikari_idle
     }
 
-    private fun restoreExpression() {
-        setExpression(if (isWalking) walkFrame else expressionFor(stats.dominantMood()))
+    private fun visualFor(activity: HikariActivity): Int = when (activity) {
+        HikariActivity.IDLE -> expressionFor(stats.dominantMood())
+        HikariActivity.WALK -> walkFrame
+        HikariActivity.EAT -> R.drawable.hikari_eat
+        HikariActivity.DRINK -> R.drawable.hikari_drink
+        HikariActivity.SLEEP -> R.drawable.hikari_sleep
+        HikariActivity.PLAY -> R.drawable.hikari_happy
+        HikariActivity.DANCE -> R.drawable.hikari_dance
+        HikariActivity.READ -> R.drawable.hikari_read
+        HikariActivity.SIT -> R.drawable.hikari_sit
+        HikariActivity.WAVE -> R.drawable.hikari_wave
+        HikariActivity.CLEAN -> R.drawable.hikari_clean
+        HikariActivity.EXERCISE -> R.drawable.hikari_exercise
+        HikariActivity.THINK -> R.drawable.hikari_think
+        HikariActivity.TALK -> R.drawable.hikari_talk
+        HikariActivity.JUMP -> R.drawable.hikari_jump
     }
+
+    private fun restoreExpression() {
+        setExpression(visualFor(currentActivity))
+    }
+
+    private fun startActivityLoop() {
+        activityJob?.cancel()
+        activityJob = serviceScope.launch {
+            while (isActive) {
+                delay(120)
+                if (characterView == null) continue
+                if (System.currentTimeMillis() >= activityEndsAt) {
+                    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    enterActivity(activityBrain.choose(stats, currentActivity, hour), manual = false)
+                    continue
+                }
+                advanceActivityFrame()
+            }
+        }
+    }
+
+    private fun enterActivity(activity: HikariActivity, manual: Boolean) {
+        currentActivity = activity
+        activityEndsAt = System.currentTimeMillis() + activity.durationMs
+        activityFrame = 0
+        OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
+        stats = activityBrain.effects(activity, stats)
+        saveStats()
+
+        if (activity == HikariActivity.WALK) startAutoWalk() else stopAutoWalk()
+
+        if (activity != HikariActivity.IDLE || manual) showBubble(lineFor(activity))
+        updateUi()
+    }
+
+    private fun advanceActivityFrame() {
+        if (isJumping || isDragging || currentActivity == HikariActivity.WALK) return
+        activityFrame++
+        val character = characterImage() ?: return
+        setExpression(visualFor(currentActivity))
+
+        val (bob, tilt) = when (currentActivity) {
+            HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ -> 0f to 0f
+            HikariActivity.DANCE -> 3f to sin(activityFrame * 0.3).toFloat() * 8f
+            HikariActivity.WAVE -> 2f to sin(activityFrame * 0.35).toFloat() * 5f
+            HikariActivity.EXERCISE -> 3f to sin(activityFrame * 0.4).toFloat() * 4f
+            HikariActivity.JUMP -> 2f to 0f
+            else -> 2f to sin(activityFrame * 0.18).toFloat() * 1.5f
+        }
+        character.translationY = sin(activityFrame * 0.25).toFloat() * bob
+        character.rotation = tilt
+    }
+
+    private fun lineFor(activity: HikariActivity): String = when (activity) {
+        HikariActivity.IDLE -> pick("Aku lagi santai~", "Hmm... apa ya yang menarik?", "Diem-diem aja nih.")
+        HikariActivity.WALK -> pick("Aku jalan-jalan dulu ya~", "Jalan-jalan bikin mood bagus!")
+        HikariActivity.EAT -> pick("Nyam~ makasih makanannya!", "Laper banget tadi, hahap~ 🍙")
+        HikariActivity.DRINK -> pick("Gluk gluk~ segar!", "Minum dulu, biar nggak haus.")
+        HikariActivity.SLEEP -> pick("Zzz... aku ngantuk...", "Tidur sebentar ya... 😴")
+        HikariActivity.PLAY -> pick("Yay! Main bareng seru banget~", "Wah, ini baru namanya main!")
+        HikariActivity.DANCE -> pick("Gebrak! Aku lagi nari~ 💃", "Lihat aku nari, keren kan?")
+        HikariActivity.READ -> pick("Aku lagi baca buku, shh~", "Cerita ini menarik banget...")
+        HikariActivity.SIT -> pick("Aku duduk sebentar ya~", "Duduk sambil mikir...")
+        HikariActivity.WAVE -> pick("Hai hai~ 👋", "Halo! Senang ketemu kamu!")
+        HikariActivity.CLEAN -> pick("Aku bersih-bersih dulu~", "Rapi itu penting!")
+        HikariActivity.EXERCISE -> pick("Satu, dua, tiga! Semangat~", "Aku olahraga biar kuat!")
+        HikariActivity.THINK -> pick("Hmm... mikir dulu...", "Aku lagi mikir sesuatu.")
+        HikariActivity.TALK -> pick("Aku dengerin kamu~", "Ceritain dong!")
+        HikariActivity.JUMP -> pick("Hop!~", "Weeee~!")
+    }
+
+    private fun pick(vararg lines: String): String = lines[random.nextInt(lines.size)]
 
     private fun setExpression(resId: Int) {
         if (currentExpression == resId) return
@@ -439,7 +521,11 @@ class OverlayService : Service() {
         blinkJob = serviceScope.launch {
             while (isActive) {
                 delay(2000L + random.nextInt(3000))
-                if (!isJumping && characterView != null) {
+                if (!isJumping && characterView != null && currentActivity in setOf(
+                        HikariActivity.IDLE, HikariActivity.SIT, HikariActivity.READ,
+                        HikariActivity.THINK, HikariActivity.TALK, HikariActivity.WAVE
+                    )
+                ) {
                     setExpression(R.drawable.hikari_blink)
                     delay(110)
                     restoreExpression()
@@ -547,6 +633,7 @@ class OverlayService : Service() {
         tickJob?.cancel(); tickJob = null
         blinkJob?.cancel(); blinkJob = null
         bubbleJob?.cancel(); bubbleJob = null
+        activityJob?.cancel(); activityJob = null
         stopAutoWalk()
         characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         hudView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }

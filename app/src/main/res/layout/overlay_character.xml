@@ -42,12 +42,12 @@
 
         <ImageView
             android:id="@+id/characterImage"
-            android:layout_width="110dp"
-            android:layout_height="128dp"
+            android:layout_width="130dp"
+            android:layout_height="150dp"
             android:adjustViewBounds="true"
             android:contentDescription="@string/app_name"
             android:scaleType="fitCenter"
-            android:src="@drawable/hikari_chibi" />
+            android:src="@drawable/hikaripocket" />
 
         <TextView
             android:id="@+id/statusText"
@@ -176,14 +176,25 @@
                 android:textSize="11sp" />
 
             <Button
-                android:id="@+id/btnIdle"
+                android:id="@+id/btnJump"
                 android:layout_width="wrap_content"
                 android:layout_height="36dp"
                 android:layout_marginStart="4dp"
                 android:minWidth="0dp"
                 android:paddingLeft="10dp"
                 android:paddingRight="10dp"
-                android:text="Anim"
+                android:text="Jump"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnWalk"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="0dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="Walk"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

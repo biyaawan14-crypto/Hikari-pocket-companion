@@ -1,18 +1,23 @@
 package com.hikari.pocketcompanion.data
 
+import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.MessageSender
 import kotlin.random.Random
 
 /**
- * AI lokal sederhana berbasis aturan.
- * Tujuan: ringan, offline, dan mudah diganti ke implementasi LLM nanti.
+ * AI lokal sederhana berbasis aturan + status karakter.
+ * Ringan, offline, dan mudah diganti ke implementasi LLM nanti.
  */
 class RuleBasedBrain(
     private val random: Random = Random.Default
 ) : CompanionBrain {
 
-    override suspend fun reply(userMessage: String, history: List<CompanionMessage>): String {
+    override suspend fun reply(
+        userMessage: String,
+        history: List<CompanionMessage>,
+        stats: CharacterStats
+    ): String {
         val text = userMessage.trim().lowercase()
         if (text.isBlank()) return pick(
             "Aku di sini~ coba ketik sesuatu ya.",
@@ -20,8 +25,36 @@ class RuleBasedBrain(
         )
 
         val lastUser = history.lastOrNull { it.sender == MessageSender.USER }?.text?.lowercase().orEmpty()
+        val moodPrefix = moodPrefix(stats)
 
-        return when {
+        val base = when {
+            containsAny(text, "makan", "lapar", "food", "feed", "nasi", "snack") -> {
+                pick(
+                    "Nyam~ makasih ya! Aku jadi lebih berenergi.",
+                    "Wah, makanannya enak! Aku kenyang sekarang.",
+                    "Makasih sudah ngasih aku makan!"
+                )
+            }
+
+            containsAny(text, "main", "play", "game", "temenin", "hibur") -> {
+                pick(
+                    "Yuk main! Aku suka banget ditemenin~",
+                    "Asik! Aku jadi lebih semangat!",
+                    "Hehe, ayo main bareng!"
+                )
+            }
+
+            containsAny(text, "tidur", "istirahat", "sleep", "rest") -> {
+                pick(
+                    "Oke, aku istirahat sebentar ya... zzz~",
+                    "Istirahat itu penting. Aku juga mau recharge energi.",
+                    "Baiklah~ aku tidur sebentar biar segar lagi."
+                )
+            }
+
+            containsAny(text, "status", "kabar", "gimana kamu", "apa kabar", "how are you") ->
+                statusReport(stats)
+
             containsAny(text, "halo", "hai", "hi", "hello", "pagi", "siang", "sore", "malam") ->
                 pick(
                     "Halo! Aku Hikari, senang ketemu kamu ✨",
@@ -31,12 +64,6 @@ class RuleBasedBrain(
 
             containsAny(text, "nama kamu", "siapa kamu", "kamu siapa") ->
                 "Aku Hikari, companion chibi kecilmu di pocket!"
-
-            containsAny(text, "apa kabar", "gimana kabarmu", "how are you") ->
-                pick(
-                    "Aku baik! Lagi semangat nemenin kamu.",
-                    "Aku ceria banget hari ini~ kamu gimana?"
-                )
 
             containsAny(text, "terima kasih", "makasih", "thanks", "thank you") ->
                 pick(
@@ -58,7 +85,7 @@ class RuleBasedBrain(
                 )
 
             containsAny(text, "bantu", "help", "bisa apa", "fitur") ->
-                "Aku bisa nemenin chat sederhana, tampil sebagai overlay, digeser, dan disimpan posisinya. Nanti aku bisa dihubungkan ke AI yang lebih pintar."
+                "Aku bisa chat, tampil overlay, digeser, punya status (lapar/fun/energi/mood/affection), dan bereaksi sesuai kondisiku. Nanti aku bisa dihubungkan ke AI lebih pintar."
 
             containsAny(text, "lagi apa", "ngapain") ->
                 pick(
@@ -77,9 +104,6 @@ class RuleBasedBrain(
                     "Sampai jumpa! Aku tunggu kamu lagi ya~",
                     "Dadah! Jangan lupa istirahat."
                 )
-
-            containsAny(text, "overlay", "layar", "mengambang") ->
-                "Aku bisa tampil mengambang di atas aplikasi lain. Kamu bisa geser aku, tekan Chat, atau tutup dari tombol X."
 
             text.endsWith("?") ->
                 pick(
@@ -100,13 +124,62 @@ class RuleBasedBrain(
                     "Hmm, menarik! Aku masih belajar, tapi aku di sini buat nemenin kamu."
                 )
         }
+
+        return "$moodPrefix$base".trim()
     }
 
-    private fun containsAny(text: String, vararg keywords: String): Boolean {
-        return keywords.any { text.contains(it) }
+    fun spontaneousLine(stats: CharacterStats): String {
+        return when {
+            stats.hunger < 25 -> pick(
+                "Aku lapar nih... boleh minta makan? 🍙",
+                "Perutku keroncongan... feed aku dong~"
+            )
+            stats.funLevel < 25 -> pick(
+                "Aku bosan... ayo main sebentar!",
+                "Huhu, sepi banget. Temenin aku ngobrol ya?"
+            )
+            stats.energy < 25 -> pick(
+                "Aku ngantuk... tapi aku tetap di sini kok.",
+                "Capek dikit... boleh aku istirahat sebentar?"
+            )
+            stats.affection > 80 -> pick(
+                "Hehe, aku senang bisa deket sama kamu ✨",
+                "Kamu sering nemenin aku ya... makasih!"
+            )
+            stats.mood > 80 -> pick(
+                "Hari ini rasanya cerah banget~",
+                "Aku lagi happy! Kamu juga kan?"
+            )
+            else -> pick(
+                "Aku lagi liatin layar kamu nih~",
+                "Kalau butuh teman, aku ada di sini!",
+                "Psst... jangan lupa minum air ya.",
+                "Aku standby kapan kamu butuh aku."
+            )
+        }
     }
 
-    private fun pick(vararg options: String): String {
-        return options[random.nextInt(options.size)]
+    fun statusReport(stats: CharacterStats): String {
+        val mood = when {
+            stats.hunger < 30 -> "agak lapar"
+            stats.funLevel < 30 -> "agak bosan"
+            stats.energy < 30 -> "agak lelah"
+            stats.mood > 75 -> "ceria"
+            else -> "baik"
+        }
+        return "Aku lagi $mood. Hunger ${stats.hunger}%, Fun ${stats.funLevel}%, Energy ${stats.energy}%, Mood ${stats.mood}%, Affection ${stats.affection}%."
     }
+
+    private fun moodPrefix(stats: CharacterStats): String = when {
+        stats.hunger < 20 -> "(lapar) "
+        stats.funLevel < 20 -> "(bosan) "
+        stats.energy < 20 -> "(ngantuk) "
+        else -> ""
+    }
+
+    private fun containsAny(text: String, vararg keywords: String): Boolean =
+        keywords.any { text.contains(it) }
+
+    private fun pick(vararg options: String): String =
+        options[random.nextInt(options.size)]
 }

@@ -1,27 +1,29 @@
 # Status Progres
 
-Pembaruan: 2026-11-28 (batch update)
+Pembaruan: 2026-11-28 (batch Moko-inspired)
 
 ## Selesai
 
 - Fondasi proyek Android native Kotlin (minSdk 31, targetSdk 34).
 - UI utama: izin overlay, izin notifikasi (Android 13+), start/stop companion.
-- Overlay mengambang: karakter chibi vector, drag/geser, simpan posisi, tombol close, tombol chat, tombol animasi.
-- Chat interaktif: `ChatInputActivity` (dialog) -> kirim pesan ke `OverlayService` -> balasan `RuleBasedBrain`.
-- AI lokal rule-based: `CompanionBrain` interface + `RuleBasedBrain` (respons Indonesia sederhana, offline).
+- Overlay mengambang: karakter chibi, drag/geser, simpan posisi, close, minimize/expand.
+- **Status karakter (inspirasi companion virtual):** Hunger, Fun, Energy, Mood, Affection; decay berkala; tersimpan di SharedPreferences.
+- **Interaksi:** Feed, Play, Rest, Chat, tap karakter, animasi idle, komentar spontan berdasarkan status.
+- **AI lokal state-aware:** `CompanionBrain` + `RuleBasedBrain` merespons berdasarkan status/riwayat; mudah diganti ke LLM.
 - Notifikasi foreground service dengan aksi hentikan.
 - GitHub Actions workflow untuk build APK.
 
 ## Catatan
 
-- Build di Termux penuh dengan AGP terkendala SDK/Build Tools; build APK dilakukan lewat GitHub Actions.
-- Aset karakter saat ini vector placeholder buatan kode; bisa diganti PNG/SVG/animasi yang lebih bagus nanti.
-- AI masih rule-based lokal; bisa di-upgrade ke API LLM dengan implementasi `CompanionBrain` baru.
+- Build APK dilakukan lewat GitHub Actions (Termux AGP build terkendala SDK/Build Tools).
+- Aset karakter masih vector placeholder; bisa diganti PNG transparan/animasi lebih bagus.
+- AI masih rule-based lokal; belum ada kamera/food recognition seperti Moko asli.
+- Fitur ini terinspirasi dari konsep companion virtual, bukan salinan aset/kode Moko AI.
 
 ## Langkah berikutnya (opsional)
 
-- Ganti aset karakter dengan gambar chibi berkualitas tinggi.
-- Tambah animasi idle/ekspresi lebih kaya.
-- Tambah riwayat chat dan UI chat lebih lengkap.
-- Tambah pengaturan ukuran/transparansi karakter.
-- Integrasi AI API opsional.
+- Ganti aset karakter dengan sprite/PNG ekspresif.
+- Animasi lebih halus (blink, bounce, transisi).
+- Riwayat chat dan quick reply.
+- Pengaturan ukuran/transparansi/interval.
+- Integrasi AI API/LLM opsional.

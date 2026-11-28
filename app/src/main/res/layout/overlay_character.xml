@@ -3,25 +3,37 @@
     android:id="@+id/overlayRoot"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:padding="8dp">
+    android:padding="6dp">
 
     <LinearLayout
         android:id="@+id/characterContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:background="#CC1E1E2E"
         android:gravity="center"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:padding="8dp">
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="end"
             android:orientation="horizontal">
 
             <TextView
+                android:id="@+id/btnMinimize"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@android:drawable/btn_default_small"
+                android:gravity="center"
+                android:text="_"
+                android:textSize="12sp" />
+
+            <TextView
                 android:id="@+id/btnCloseOverlay"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
+                android:layout_marginStart="4dp"
                 android:background="@android:drawable/btn_default_small"
                 android:gravity="center"
                 android:text="X"
@@ -30,12 +42,71 @@
 
         <ImageView
             android:id="@+id/characterImage"
-            android:layout_width="120dp"
-            android:layout_height="140dp"
+            android:layout_width="110dp"
+            android:layout_height="128dp"
             android:adjustViewBounds="true"
             android:contentDescription="@string/app_name"
             android:scaleType="fitCenter"
             android:src="@drawable/hikari_chibi" />
+
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Hikari • ceria"
+            android:textColor="@color/white"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/barHunger"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="180dp"
+            android:layout_height="6dp"
+            android:layout_marginTop="4dp"
+            android:max="100"
+            android:progress="70" />
+
+        <TextView
+            android:id="@+id/labelHunger"
+            android:layout_width="180dp"
+            android:layout_height="wrap_content"
+            android:text="Hunger 70%"
+            android:textColor="@color/white"
+            android:textSize="10sp" />
+
+        <ProgressBar
+            android:id="@+id/barFun"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="180dp"
+            android:layout_height="6dp"
+            android:max="100"
+            android:progress="70" />
+
+        <TextView
+            android:id="@+id/labelFun"
+            android:layout_width="180dp"
+            android:layout_height="wrap_content"
+            android:text="Fun 70%"
+            android:textColor="@color/white"
+            android:textSize="10sp" />
+
+        <ProgressBar
+            android:id="@+id/barEnergy"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="180dp"
+            android:layout_height="6dp"
+            android:max="100"
+            android:progress="70" />
+
+        <TextView
+            android:id="@+id/labelEnergy"
+            android:layout_width="180dp"
+            android:layout_height="wrap_content"
+            android:text="Energy 70%"
+            android:textColor="@color/white"
+            android:textSize="10sp" />
 
         <TextView
             android:id="@+id/characterBubble"
@@ -56,22 +127,77 @@
             android:orientation="horizontal">
 
             <Button
+                android:id="@+id/btnFeed"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:text="Feed"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnPlay"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="0dp"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:text="Play"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnRest"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="0dp"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:text="Rest"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
                 android:id="@+id/btnChat"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="36dp"
+                android:layout_height="36dp"
+                android:minWidth="0dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
                 android:text="Chat"
-                android:textSize="12sp" />
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnIdle"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:minHeight="36dp"
-                android:text="Animasi"
-                android:textSize="12sp" />
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:minWidth="0dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:text="Anim"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/minimizedBadge"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@color/hikari_primary"
+        android:gravity="center"
+        android:text="H"
+        android:textColor="@color/white"
+        android:textSize="20sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 
 </FrameLayout>

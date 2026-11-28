@@ -12,7 +12,7 @@ import java.net.URL
 class QwenChatClient {
 
     companion object {
-        private const val SYSTEM_PROMPT = """
+        private val SYSTEM_PROMPT = """
             Kamu adalah Hikari, teman AI gadis chibi yang hangat, ceria, sedikit manja.
             Ngobrol pakai bahasa Indonesia sehari-hari seperti teman sebaya.
 

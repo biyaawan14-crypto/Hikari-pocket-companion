@@ -12,6 +12,9 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.RuleBasedBrain
 import com.hikari.pocketcompanion.model.CharacterStats
@@ -20,6 +23,8 @@ import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.util.NotificationHelper
 import com.hikari.pocketcompanion.util.OverlayPrefs
+import io.github.sceneview.SceneView
+import io.github.sceneview.node.ModelNode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,7 +40,10 @@ import kotlin.random.Random
 /**
  * Foreground service overlay Hikari: karakter, status, chat, animasi, auto-walk.
  */
-class OverlayService : Service() {
+class OverlayService : Service(), LifecycleOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
 
     companion object {
         const val ACTION_START = "com.hikari.pocketcompanion.action.START_OVERLAY"
@@ -59,12 +67,18 @@ class OverlayService : Service() {
     private var stats: CharacterStats = CharacterStats()
     private var tickJob: Job? = null
     private var walkJob: Job? = null
+    private var modelNode: ModelNode? = null
 
     private var isWalking = false
     private var walkDirection = 1 // 1 = kanan, -1 = kiri
     private var autoWalkPausedUntil = 0L
     private var isDragging = false
     private var isJumping = false
+
+    override fun onCreate() {
+        super.onCreate()
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -119,8 +133,12 @@ class OverlayService : Service() {
         layoutParams = params
         windowManager?.addView(view, params)
 
+        lifecycleRegistry.currentState = Lifecycle.State.STARTED
+        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+
         val character = view.findViewById<View>(R.id.characterImage)
         character.cameraDistance = 16f * resources.displayMetrics.density
+        load3DModel(view)
 
         updateUi()
         applyMinimizedState(OverlayPrefs.isMinimized(this))
@@ -357,6 +375,25 @@ class OverlayService : Service() {
         }
     }
 
+    private fun load3DModel(view: View) {
+        try {
+            val sceneView = view.findViewById<SceneView>(R.id.characterImage)
+            sceneView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            val node = ModelNode()
+            sceneView.addChild(node)
+            node.loadModelGlbAsync(
+                context = this@OverlayService,
+                lifecycle = lifecycle,
+                glbFileLocation = "hikari.glb",
+                autoAnimate = true,
+                scaleToUnits = 1.0f
+            )
+            modelNode = node
+        } catch (e: Exception) {
+            showBubble("3D gagal dimuat: ${e.message ?: "error"}")
+        }
+    }
+
     private fun showBubble(text: String) {
         overlayView?.findViewById<TextView>(R.id.characterBubble)?.text = text
     }
@@ -468,7 +505,11 @@ class OverlayService : Service() {
     private fun stopOverlay() {
         tickJob?.cancel(); tickJob = null
         stopAutoWalk()
-        overlayView?.let { view -> try { windowManager?.removeView(view) } catch (_: Exception) {} }
+        modelNode = null
+        overlayView?.let { view ->
+            try { (view.findViewById<View>(R.id.characterImage) as? SceneView)?.destroy() } catch (_: Exception) {}
+            try { windowManager?.removeView(view) } catch (_: Exception) {}
+        }
         overlayView = null; layoutParams = null; windowManager = null
         isRunning = false
     }
@@ -476,6 +517,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         saveStats()
         stopOverlay()
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         serviceScope.cancel()
         super.onDestroy()
     }

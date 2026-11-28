@@ -63,14 +63,12 @@ class OverlayService : Service() {
     private var characterView: View? = null
     private var characterParams: WindowManager.LayoutParams? = null
     private var hudView: View? = null
-    private var chatBubbleView: View? = null
 
     private var stats: CharacterStats = CharacterStats()
     private var tickJob: Job? = null
     private var walkJob: Job? = null
     private var blinkJob: Job? = null
     private var bubbleJob: Job? = null
-    private var chatBubbleJob: Job? = null
     private var activityJob: Job? = null
 
     private var currentActivity = HikariActivity.IDLE
@@ -159,24 +157,6 @@ class OverlayService : Service() {
         windowManager?.addView(charView, charParams)
         windowManager?.addView(hud, hudParams)
 
-        // Bubble chat terpisah, diletakkan lebih ke bawah dan tidak ikut karakter.
-        val chatBubble = inflater.inflate(R.layout.overlay_chat_bubble, null)
-        val chatBubbleParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            x = 0
-            y = -dp(112)
-        }
-        chatBubbleView = chatBubble
-        windowManager?.addView(chatBubble, chatBubbleParams)
-
         updateUi()
         applyHudExpanded(!OverlayPrefs.isMinimized(this))
         startTickLoop()
@@ -251,12 +231,12 @@ class OverlayService : Service() {
     private fun handleUserMessage(text: String) {
         history.add(CompanionMessage(text, MessageSender.USER))
         enterActivity(HikariActivity.TALK, manual = true)
-        showChatBubble("...")
+        showBubble("...", durationMs = 1_500)
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
         serviceScope.launch {
             val reply = brain.reply(text, history.toList(), stats)
             history.add(CompanionMessage(reply, MessageSender.HIKARI))
-            showChatBubble(reply)
+            showBubble(reply, durationMs = 9_000)
             OverlayPrefs.saveLastMessage(this@OverlayService, reply)
             saveStats()
             updateUi()
@@ -409,24 +389,13 @@ class OverlayService : Service() {
         }
     }
 
-    private fun showBubble(text: String) {
+    private fun showBubble(text: String, durationMs: Long = 3_200) {
         val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
         bubble.text = text
         bubble.visibility = View.VISIBLE
         bubbleJob?.cancel()
         bubbleJob = serviceScope.launch {
-            delay(3200)
-            bubble.visibility = View.GONE
-        }
-    }
-
-    private fun showChatBubble(text: String) {
-        val bubble = chatBubbleView ?: return
-        bubble.findViewById<TextView>(R.id.chatBubbleText).text = text
-        bubble.visibility = View.VISIBLE
-        chatBubbleJob?.cancel()
-        chatBubbleJob = serviceScope.launch {
-            delay(9_000)
+            delay(durationMs)
             bubble.visibility = View.GONE
         }
     }
@@ -667,16 +636,13 @@ class OverlayService : Service() {
         tickJob?.cancel(); tickJob = null
         blinkJob?.cancel(); blinkJob = null
         bubbleJob?.cancel(); bubbleJob = null
-        chatBubbleJob?.cancel(); chatBubbleJob = null
         activityJob?.cancel(); activityJob = null
         stopAutoWalk()
         characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         hudView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
-        chatBubbleView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         characterView = null
         characterParams = null
         hudView = null
-        chatBubbleView = null
         windowManager = null
         isRunning = false
     }

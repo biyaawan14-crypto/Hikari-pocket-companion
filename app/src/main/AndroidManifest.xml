@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:usesCleartextTraffic="true"
         android:name=".HikariApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
@@ -30,6 +31,9 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.ChatActivity"
+            android:exported="false" />
         <activity
             android:name=".ui.ChatInputActivity"
             android:exported="false"

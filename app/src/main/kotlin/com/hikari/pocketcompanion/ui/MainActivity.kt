@@ -33,6 +33,10 @@ class MainActivity : AppCompatActivity() {
 
         statusText = findViewById(R.id.statusText)
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
+
+        findViewById<Button>(R.id.btnOpenChat).setOnClickListener {
+            startActivity(Intent(this, ChatActivity::class.java))
+        }
         btnToggleCompanion = findViewById(R.id.btnToggleCompanion)
 
         btnOverlayPermission.setOnClickListener {

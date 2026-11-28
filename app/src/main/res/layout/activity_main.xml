@@ -35,4 +35,12 @@
         android:layout_marginTop="12dp"
         android:text="Mulai Companion" />
 
+
+    <Button
+        android:id="@+id/btnOpenChat"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="Chat dengan Hikari ✨" />
+
 </LinearLayout>

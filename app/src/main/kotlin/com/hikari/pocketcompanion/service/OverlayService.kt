@@ -35,7 +35,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Foreground service overlay Hikari: karakter, status, chat, animasi, auto-walk.
+ * Foreground service overlay Hikari: karakter bebas di layar + HUD status di pojok atas.
  */
 class OverlayService : Service() {
 
@@ -56,19 +56,23 @@ class OverlayService : Service() {
     private val random = Random.Default
 
     private var windowManager: WindowManager? = null
-    private var overlayView: View? = null
-    private var layoutParams: WindowManager.LayoutParams? = null
+    private var characterView: View? = null
+    private var characterParams: WindowManager.LayoutParams? = null
+    private var hudView: View? = null
+
     private var stats: CharacterStats = CharacterStats()
     private var tickJob: Job? = null
     private var walkJob: Job? = null
+    private var blinkJob: Job? = null
+    private var bubbleJob: Job? = null
 
     private var isWalking = false
     private var walkDirection = 1 // 1 = kanan, -1 = kiri
+    private var walkFrame = R.drawable.hikari_walk1
     private var autoWalkPausedUntil = 0L
     private var isDragging = false
     private var isJumping = false
     private var currentExpression = 0
-    private var blinkJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -88,22 +92,25 @@ class OverlayService : Service() {
         return START_STICKY
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun startOverlay() {
         startForeground(
             NotificationHelper.notificationId(),
             NotificationHelper.buildOverlayNotification(this)
         )
         isRunning = true
-        if (overlayView != null) return
+        if (characterView != null) return
 
         stats = OverlayPrefs.getStats(this).clamped()
         applyDecaySinceLast()
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as LayoutInflater
-        val view = inflater.inflate(R.layout.overlay_character, null)
 
-        val params = WindowManager.LayoutParams(
+        // Karakter: jendela transparan, bebas berjalan di seluruh layar.
+        val charView = inflater.inflate(R.layout.overlay_character, null)
+        val charParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -116,35 +123,65 @@ class OverlayService : Service() {
             y = OverlayPrefs.getY(this@OverlayService, 300)
         }
 
-        bindOverlayActions(view)
-        attachDrag(view, params)
+        // HUD: status bar di pojok kanan atas, bisa disembunyikan.
+        val hud = inflater.inflate(R.layout.overlay_hud, null)
+        val hudParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(12)
+        }
 
-        overlayView = view
-        layoutParams = params
-        windowManager?.addView(view, params)
+        bindCharacterActions(charView)
+        bindHudActions(hud)
+        attachDrag(charView, charParams)
+
+        characterView = charView
+        characterParams = charParams
+        hudView = hud
+        windowManager?.addView(charView, charParams)
+        windowManager?.addView(hud, hudParams)
 
         updateUi()
-        applyMinimizedState(OverlayPrefs.isMinimized(this))
+        applyHudExpanded(!OverlayPrefs.isMinimized(this))
         startTickLoop()
-        startAutoWalk() // default jalan otomatis
+        startAutoWalk()
         startBlinkLoop()
     }
 
-    private fun bindOverlayActions(view: View) {
-        val close = view.findViewById<TextView>(R.id.btnCloseOverlay)
-        val minimize = view.findViewById<TextView>(R.id.btnMinimize)
-        val minimizedBadge = view.findViewById<TextView>(R.id.minimizedBadge)
+    private fun characterImage(): ImageView? =
+        characterView?.findViewById(R.id.characterImage)
+
+    private fun bindCharacterActions(view: View) {
+        val character = view.findViewById<ImageView>(R.id.characterImage)
+        character.setOnClickListener {
+            bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
+            showTemporaryExpression(R.drawable.hikari_happy, 1200L)
+            playJumpAnimation(it)
+            showBubble(pickTapLine())
+        }
+    }
+
+    private fun bindHudActions(view: View) {
+        val toggle = view.findViewById<View>(R.id.hudToggle)
+        val close = view.findViewById<View>(R.id.btnCloseOverlay)
         val chat = view.findViewById<Button>(R.id.btnChat)
         val jump = view.findViewById<Button>(R.id.btnJump)
         val walk = view.findViewById<Button>(R.id.btnWalk)
         val feed = view.findViewById<Button>(R.id.btnFeed)
         val play = view.findViewById<Button>(R.id.btnPlay)
         val rest = view.findViewById<Button>(R.id.btnRest)
-        val character = view.findViewById<View>(R.id.characterImage)
 
+        toggle.setOnClickListener {
+            applyHudExpanded(view.findViewById<View>(R.id.hudPanel).visibility != View.VISIBLE)
+        }
         close.setOnClickListener { stopOverlay(); stopSelf() }
-        minimize.setOnClickListener { applyMinimizedState(true) }
-        minimizedBadge.setOnClickListener { applyMinimizedState(false) }
 
         chat.setOnClickListener {
             val i = Intent(this, ChatInputActivity::class.java).apply {
@@ -154,7 +191,7 @@ class OverlayService : Service() {
         }
 
         jump.setOnClickListener {
-            playJumpAnimation(character)
+            characterImage()?.let { playJumpAnimation(it) }
             showBubble("Hop!~")
             bumpInteraction(funDelta = 3, moodDelta = 1, energyDelta = -1)
         }
@@ -180,7 +217,7 @@ class OverlayService : Service() {
                 mood = (stats.mood + 8).coerceAtMost(100),
                 affection = (stats.affection + 3).coerceAtMost(100)
             ).clamped()
-            playJumpAnimation(character)
+            characterImage()?.let { playJumpAnimation(it) }
             onStatsChanged("Yay! Main bareng itu seru banget~")
         }
 
@@ -190,13 +227,6 @@ class OverlayService : Service() {
                 mood = (stats.mood + 3).coerceAtMost(100)
             ).clamped()
             onStatsChanged("Aku istirahat sebentar ya... rasanya lebih segar.")
-        }
-
-        character.setOnClickListener {
-            bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
-            showTemporaryExpression(R.drawable.hikari_happy, 1200L)
-            playJumpAnimation(character)
-            showBubble(pickTapLine())
         }
     }
 
@@ -257,42 +287,44 @@ class OverlayService : Service() {
     private fun startAutoWalk() {
         if (isWalking) return
         isWalking = true
-        overlayView?.findViewById<Button>(R.id.btnWalk)?.text = "Stop"
+        hudView?.findViewById<Button>(R.id.btnWalk)?.text = "⏹"
         walkJob?.cancel()
         walkJob = serviceScope.launch {
             var step = 0
             while (isActive && isWalking) {
-                delay(40)
-                val view = overlayView ?: continue
-                val params = layoutParams ?: continue
-                val character = view.findViewById<View>(R.id.characterImage)
-                if (OverlayPrefs.isMinimized(this@OverlayService) || isDragging || System.currentTimeMillis() < autoWalkPausedUntil) {
-                    continue
-                }
+                delay(45)
+                val view = characterView ?: continue
+                val params = characterParams ?: continue
+                val character = characterImage() ?: continue
+                if (isDragging || System.currentTimeMillis() < autoWalkPausedUntil) continue
 
                 val screenW = resources.displayMetrics.widthPixels
-                val maxX = (screenW - (view.width.takeIf { it > 0 } ?: 300)).coerceAtLeast(0)
-                val nextX = params.x + walkDirection * 4
+                val width = view.width.takeIf { it > 0 } ?: dp(110)
+                val maxX = (screenW - width).coerceAtLeast(0)
+                var nextX = params.x + walkDirection * 3
                 if (nextX <= 0) {
+                    nextX = 0
                     walkDirection = 1
                 } else if (nextX >= maxX) {
+                    nextX = maxX
                     walkDirection = -1
-                } else {
-                    params.x = nextX
                 }
+                params.x = nextX
 
                 if (!isJumping) {
-                    val facing = walkDirection.toFloat()
-                    character.scaleX = facing
-                    val bob = sin(step * 0.35).toFloat() * 6f
-                    character.translationY = bob
-                    character.rotationY = sin(step * 0.12).toFloat() * 8f
+                    character.scaleX = walkDirection.toFloat()
+                    character.translationY = sin(step * 0.35).toFloat() * 4f
                     character.rotation = sin(step * 0.18).toFloat() * 1.5f
+                    walkFrame = if ((step / 4) % 2 == 0)
+                        R.drawable.hikari_walk1 else R.drawable.hikari_walk2
+                    restoreExpression()
                 }
 
                 try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
                 step++
-                if (step % 250 == 0) OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                if (step % 250 == 0) {
+                    OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                }
             }
         }
     }
@@ -302,15 +334,17 @@ class OverlayService : Service() {
         isJumping = false
         walkJob?.cancel()
         walkJob = null
-        overlayView?.findViewById<Button>(R.id.btnWalk)?.text = "Walk"
-        val character = overlayView?.findViewById<View>(R.id.characterImage)
-        character?.animate()?.cancel()
-        character?.translationY = 0f
-        character?.rotationY = 0f
-        character?.rotationX = 0f
-        character?.rotation = 0f
-        character?.scaleX = 1f
-        character?.scaleY = 1f
+        hudView?.findViewById<Button>(R.id.btnWalk)?.text = "🚶"
+        characterImage()?.let { character ->
+            character.animate().cancel()
+            character.translationY = 0f
+            character.rotationY = 0f
+            character.rotationX = 0f
+            character.rotation = 0f
+            character.scaleX = 1f
+            character.scaleY = 1f
+        }
+        restoreExpression()
     }
 
     private fun applyDecaySinceLast() {
@@ -360,32 +394,44 @@ class OverlayService : Service() {
     }
 
     private fun showBubble(text: String) {
-        overlayView?.findViewById<TextView>(R.id.characterBubble)?.text = text
+        val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
+        bubble.text = text
+        bubble.visibility = View.VISIBLE
+        bubbleJob?.cancel()
+        bubbleJob = serviceScope.launch {
+            delay(3200)
+            bubble.visibility = View.GONE
+        }
     }
 
     private fun updateUi() {
-        val view = overlayView ?: return
-        view.findViewById<TextView>(R.id.statusText).text = "Hikari • ${moodLabel()} • Aff ${stats.affection}%"
+        val view = hudView ?: return
+        view.findViewById<TextView>(R.id.statusText).text =
+            "Hikari • ${moodLabel()} • Aff ${stats.affection}%"
         view.findViewById<ProgressBar>(R.id.barHunger).progress = stats.hunger
         view.findViewById<ProgressBar>(R.id.barFun).progress = stats.funLevel
         view.findViewById<ProgressBar>(R.id.barEnergy).progress = stats.energy
         view.findViewById<TextView>(R.id.labelHunger).text = "Hunger ${stats.hunger}%"
         view.findViewById<TextView>(R.id.labelFun).text = "Fun ${stats.funLevel}%"
         view.findViewById<TextView>(R.id.labelEnergy).text = "Energy ${stats.energy}%"
-        setExpression(expressionFor(stats.dominantMood()))
+        restoreExpression()
     }
 
     private fun expressionFor(mood: CharacterMood): Int = when (mood) {
         CharacterMood.HUNGRY -> R.drawable.hikari_hungry
         CharacterMood.SLEEPY -> R.drawable.hikari_sleepy
         CharacterMood.HAPPY, CharacterMood.PLAYFUL, CharacterMood.TALKING -> R.drawable.hikari_happy
-        else -> R.drawable.hikari_chibi
+        else -> R.drawable.hikari_idle
+    }
+
+    private fun restoreExpression() {
+        setExpression(if (isWalking) walkFrame else expressionFor(stats.dominantMood()))
     }
 
     private fun setExpression(resId: Int) {
         if (currentExpression == resId) return
         currentExpression = resId
-        overlayView?.findViewById<ImageView>(R.id.characterImage)?.setImageResource(resId)
+        characterImage()?.setImageResource(resId)
     }
 
     private fun startBlinkLoop() {
@@ -393,10 +439,10 @@ class OverlayService : Service() {
         blinkJob = serviceScope.launch {
             while (isActive) {
                 delay(2000L + random.nextInt(3000))
-                if (!isJumping && !OverlayPrefs.isMinimized(this@OverlayService)) {
+                if (!isJumping && characterView != null) {
                     setExpression(R.drawable.hikari_blink)
                     delay(110)
-                    setExpression(expressionFor(stats.dominantMood()))
+                    restoreExpression()
                 }
             }
         }
@@ -406,26 +452,26 @@ class OverlayService : Service() {
         setExpression(resId)
         serviceScope.launch {
             delay(durationMs)
-            setExpression(expressionFor(stats.dominantMood()))
+            restoreExpression()
         }
     }
 
     private fun moodLabel(): String = when (stats.dominantMood()) {
-        com.hikari.pocketcompanion.model.CharacterMood.HUNGRY -> "lapar"
-        com.hikari.pocketcompanion.model.CharacterMood.BORED -> "bosan"
-        com.hikari.pocketcompanion.model.CharacterMood.SLEEPY -> "ngantuk"
-        com.hikari.pocketcompanion.model.CharacterMood.PLAYFUL -> "playful"
-        com.hikari.pocketcompanion.model.CharacterMood.HAPPY -> "ceria"
-        com.hikari.pocketcompanion.model.CharacterMood.THINKING -> "mikir"
-        com.hikari.pocketcompanion.model.CharacterMood.TALKING -> "ngobrol"
+        CharacterMood.HUNGRY -> "lapar"
+        CharacterMood.BORED -> "bosan"
+        CharacterMood.SLEEPY -> "ngantuk"
+        CharacterMood.PLAYFUL -> "playful"
+        CharacterMood.HAPPY -> "ceria"
+        CharacterMood.THINKING -> "mikir"
+        CharacterMood.TALKING -> "ngobrol"
         else -> "idle"
     }
 
-    private fun applyMinimizedState(minimized: Boolean) {
-        val view = overlayView ?: return
-        view.findViewById<View>(R.id.characterContainer).visibility = if (minimized) View.GONE else View.VISIBLE
-        view.findViewById<View>(R.id.minimizedBadge).visibility = if (minimized) View.VISIBLE else View.GONE
-        OverlayPrefs.setMinimized(this, minimized)
+    private fun applyHudExpanded(expanded: Boolean) {
+        val view = hudView ?: return
+        view.findViewById<View>(R.id.hudPanel).visibility =
+            if (expanded) View.VISIBLE else View.GONE
+        OverlayPrefs.setMinimized(this, !expanded)
     }
 
     private fun playJumpAnimation(target: View) {
@@ -486,9 +532,7 @@ class OverlayService : Service() {
                     autoWalkPausedUntil = System.currentTimeMillis() + 2500
                     OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
                     if (!moved && event.actionMasked == MotionEvent.ACTION_UP) {
-                        val minimized = OverlayPrefs.isMinimized(this@OverlayService)
-                        if (minimized) view.findViewById<View>(R.id.minimizedBadge).performClick()
-                        else view.findViewById<View>(R.id.characterImage).performClick()
+                        view.findViewById<View>(R.id.characterImage).performClick()
                     }
                     true
                 }
@@ -502,11 +546,14 @@ class OverlayService : Service() {
     private fun stopOverlay() {
         tickJob?.cancel(); tickJob = null
         blinkJob?.cancel(); blinkJob = null
+        bubbleJob?.cancel(); bubbleJob = null
         stopAutoWalk()
-        overlayView?.let { view ->
-            try { windowManager?.removeView(view) } catch (_: Exception) {}
-        }
-        overlayView = null; layoutParams = null; windowManager = null
+        characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        hudView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        characterView = null
+        characterParams = null
+        hudView = null
+        windowManager = null
         isRunning = false
     }
 

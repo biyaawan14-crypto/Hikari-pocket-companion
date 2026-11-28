@@ -9,4 +9,10 @@
     <string name="action_chat">💬</string>
     <string name="action_jump">⬆️</string>
     <string name="action_walk">🚶</string>
+    <string name="hikari_greeting">Halo! Aku Hikari~</string>
+    <string name="hikari_status_default">Hikari • ceria</string>
+    <string name="hud_toggle_desc">Tampilkan atau sembunyikan status Hikari</string>
+    <string name="stat_hunger">Kenyang</string>
+    <string name="stat_fun">Senang</string>
+    <string name="stat_energy">Energi</string>
 </resources>

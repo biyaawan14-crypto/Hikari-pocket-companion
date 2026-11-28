@@ -16,9 +16,9 @@
         android:paddingRight="14dp"
         android:paddingBottom="8dp"
         android:shadowColor="#66000000"
-        android:shadowDx="0dp"
-        android:shadowDy="2dp"
-        android:shadowRadius="4dp"
+        android:shadowDx="0"
+        android:shadowDy="2"
+        android:shadowRadius="4"
         android:text="@string/hikari_greeting"
         android:textColor="@color/white"
         android:textSize="13sp" />

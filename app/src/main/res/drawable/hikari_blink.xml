@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="140dp"
+    android:viewportWidth="120"
+    android:viewportHeight="140">
+
+    <path android:fillColor="#FF8FB1" android:pathData="M30,42 C30,20 44,12 60,12 C76,12 90,20 90,42 L90,72 C90,78 86,82 80,82 L40,82 C34,82 30,78 30,72 Z" />
+    <path android:fillColor="#7AD7FF" android:pathData="M44,86 L76,86 C84,86 90,92 90,100 L90,122 C90,128 86,132 80,132 L40,132 C34,132 30,128 30,122 L30,100 C30,92 36,86 44,86 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M52,86 L60,96 L68,86 Z" />
+    <path android:fillColor="#FFE2CC" android:pathData="M60,24 C75,24 86,35 86,50 C86,65 75,76 60,76 C45,76 34,65 34,50 C34,35 45,24 60,24 Z" />
+    <path android:fillColor="#FF7AA2" android:pathData="M35,46 C36,30 46,22 60,22 C74,22 84,30 85,46 C80,40 73,38 60,38 C47,38 40,40 35,46 Z" />
+
+    <!-- Closed eyes for blink -->
+    <path android:fillColor="#00000000" android:strokeColor="#3A2E2E" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M45,52 L53,52" />
+    <path android:fillColor="#00000000" android:strokeColor="#3A2E2E" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M67,52 L75,52" />
+
+    <path android:fillColor="#FFB7C8" android:pathData="M42,60 m-4,0 a4,2.5 0,1 0,8 0 a4,2.5 0,1 0,-8 0" />
+    <path android:fillColor="#FFB7C8" android:pathData="M78,60 m-4,0 a4,2.5 0,1 0,8 0 a4,2.5 0,1 0,-8 0" />
+
+    <path android:fillColor="#00000000" android:strokeColor="#C75B7A" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M55,64 Q60,68 65,64" />
+
+    <path android:fillColor="#5CCBFF" android:pathData="M60,28 L54,22 L60,18 L66,22 Z" />
+</vector>

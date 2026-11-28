@@ -2,7 +2,6 @@ package com.hikari.pocketcompanion.service
 
 import android.app.Service
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.IBinder
 import android.view.Gravity
@@ -10,14 +9,13 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.RuleBasedBrain
+import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.MessageSender
@@ -69,6 +67,8 @@ class OverlayService : Service() {
     private var autoWalkPausedUntil = 0L
     private var isDragging = false
     private var isJumping = false
+    private var currentExpression = 0
+    private var blinkJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -123,14 +123,11 @@ class OverlayService : Service() {
         layoutParams = params
         windowManager?.addView(view, params)
 
-        val character = view.findViewById<View>(R.id.characterImage)
-        character.cameraDistance = 16f * resources.displayMetrics.density
-        setup3DWebView(character)
-
         updateUi()
         applyMinimizedState(OverlayPrefs.isMinimized(this))
         startTickLoop()
         startAutoWalk() // default jalan otomatis
+        startBlinkLoop()
     }
 
     private fun bindOverlayActions(view: View) {
@@ -197,6 +194,7 @@ class OverlayService : Service() {
 
         character.setOnClickListener {
             bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
+            showTemporaryExpression(R.drawable.hikari_happy, 1200L)
             playJumpAnimation(character)
             showBubble(pickTapLine())
         }
@@ -361,26 +359,6 @@ class OverlayService : Service() {
         }
     }
 
-    private fun setup3DWebView(view: View) {
-        val webView = view as? WebView ?: return
-        try {
-            webView.setBackgroundColor(Color.TRANSPARENT)
-            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            webView.settings.javaScriptEnabled = true
-            webView.settings.domStorageEnabled = true
-            webView.settings.allowFileAccess = true
-            webView.settings.allowContentAccess = true
-            webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
-            webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            webView.webViewClient = WebViewClient()
-            webView.isVerticalScrollBarEnabled = false
-            webView.isHorizontalScrollBarEnabled = false
-            webView.loadUrl("file:///android_asset/hikari3d.html")
-        } catch (e: Exception) {
-            showBubble("3D gagal dimuat: ${e.message ?: "error"}")
-        }
-    }
-
     private fun showBubble(text: String) {
         overlayView?.findViewById<TextView>(R.id.characterBubble)?.text = text
     }
@@ -394,6 +372,42 @@ class OverlayService : Service() {
         view.findViewById<TextView>(R.id.labelHunger).text = "Hunger ${stats.hunger}%"
         view.findViewById<TextView>(R.id.labelFun).text = "Fun ${stats.funLevel}%"
         view.findViewById<TextView>(R.id.labelEnergy).text = "Energy ${stats.energy}%"
+        setExpression(expressionFor(stats.dominantMood()))
+    }
+
+    private fun expressionFor(mood: CharacterMood): Int = when (mood) {
+        CharacterMood.HUNGRY -> R.drawable.hikari_hungry
+        CharacterMood.SLEEPY -> R.drawable.hikari_sleepy
+        CharacterMood.HAPPY, CharacterMood.PLAYFUL, CharacterMood.TALKING -> R.drawable.hikari_happy
+        else -> R.drawable.hikari_chibi
+    }
+
+    private fun setExpression(resId: Int) {
+        if (currentExpression == resId) return
+        currentExpression = resId
+        overlayView?.findViewById<ImageView>(R.id.characterImage)?.setImageResource(resId)
+    }
+
+    private fun startBlinkLoop() {
+        blinkJob?.cancel()
+        blinkJob = serviceScope.launch {
+            while (isActive) {
+                delay(2000L + random.nextInt(3000))
+                if (!isJumping && !OverlayPrefs.isMinimized(this@OverlayService)) {
+                    setExpression(R.drawable.hikari_blink)
+                    delay(110)
+                    setExpression(expressionFor(stats.dominantMood()))
+                }
+            }
+        }
+    }
+
+    private fun showTemporaryExpression(resId: Int, durationMs: Long) {
+        setExpression(resId)
+        serviceScope.launch {
+            delay(durationMs)
+            setExpression(expressionFor(stats.dominantMood()))
+        }
     }
 
     private fun moodLabel(): String = when (stats.dominantMood()) {
@@ -487,13 +501,9 @@ class OverlayService : Service() {
 
     private fun stopOverlay() {
         tickJob?.cancel(); tickJob = null
+        blinkJob?.cancel(); blinkJob = null
         stopAutoWalk()
         overlayView?.let { view ->
-            try {
-                val webView = view.findViewById<View>(R.id.characterImage) as? WebView
-                webView?.stopLoading()
-                webView?.destroy()
-            } catch (_: Exception) {}
             try { windowManager?.removeView(view) } catch (_: Exception) {}
         }
         overlayView = null; layoutParams = null; windowManager = null

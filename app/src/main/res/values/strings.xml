@@ -2,4 +2,11 @@
     <string name="app_name">Hikari Pocket Companion</string>
     <string name="overlay_permission_title">Izin Overlay Diperlukan</string>
     <string name="overlay_permission_desc">Hikari membutuhkan izin untuk tampil di atas aplikasi lain.</string>
+    <string name="hikari_character">Karakter Hikari</string>
+    <string name="action_feed">🍙</string>
+    <string name="action_play">🎮</string>
+    <string name="action_rest">💤</string>
+    <string name="action_chat">💬</string>
+    <string name="action_jump">⬆️</string>
+    <string name="action_walk">🚶</string>
 </resources>

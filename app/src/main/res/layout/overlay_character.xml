@@ -3,16 +3,16 @@
     android:id="@+id/overlayRoot"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:padding="6dp">
+    android:padding="4dp">
 
     <LinearLayout
         android:id="@+id/characterContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="#CC1E1E2E"
-        android:gravity="center"
+        android:background="@drawable/overlay_panel_bg"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="8dp">
+        android:padding="10dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -22,29 +22,37 @@
 
             <TextView
                 android:id="@+id/btnMinimize"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:background="@android:drawable/btn_default_small"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/overlay_button_bg"
                 android:gravity="center"
-                android:text="_"
-                android:textSize="12sp" />
+                android:text="−"
+                android:textColor="@color/white"
+                android:textSize="15sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnCloseOverlay"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginStart="4dp"
-                android:background="@android:drawable/btn_default_small"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="5dp"
+                android:background="@drawable/overlay_button_bg"
                 android:gravity="center"
-                android:text="X"
-                android:textSize="12sp" />
+                android:text="×"
+                android:textColor="@color/white"
+                android:textSize="15sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <WebView
+        <ImageView
             android:id="@+id/characterImage"
-            android:layout_width="170dp"
-            android:layout_height="190dp"
-            android:background="@android:color/transparent" />
+            android:layout_width="150dp"
+            android:layout_height="170dp"
+            android:adjustViewBounds="true"
+            android:background="@android:color/transparent"
+            android:contentDescription="@string/hikari_character"
+            android:scaleType="fitCenter"
+            android:src="@drawable/hikari_chibi" />
 
         <TextView
             android:id="@+id/statusText"
@@ -52,22 +60,23 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="Hikari • ceria"
-            android:textColor="@color/white"
+            android:textColor="@color/hikari_accent"
             android:textSize="11sp"
             android:textStyle="bold" />
 
         <ProgressBar
             android:id="@+id/barHunger"
             style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="180dp"
-            android:layout_height="6dp"
-            android:layout_marginTop="4dp"
+            android:layout_width="150dp"
+            android:layout_height="5dp"
+            android:layout_marginTop="5dp"
             android:max="100"
-            android:progress="70" />
+            android:progress="70"
+            android:progressTint="@color/hikari_primary" />
 
         <TextView
             android:id="@+id/labelHunger"
-            android:layout_width="180dp"
+            android:layout_width="150dp"
             android:layout_height="wrap_content"
             android:text="Hunger 70%"
             android:textColor="@color/white"
@@ -76,14 +85,15 @@
         <ProgressBar
             android:id="@+id/barFun"
             style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="180dp"
-            android:layout_height="6dp"
+            android:layout_width="150dp"
+            android:layout_height="5dp"
             android:max="100"
-            android:progress="70" />
+            android:progress="70"
+            android:progressTint="@color/hikari_accent" />
 
         <TextView
             android:id="@+id/labelFun"
-            android:layout_width="180dp"
+            android:layout_width="150dp"
             android:layout_height="wrap_content"
             android:text="Fun 70%"
             android:textColor="@color/white"
@@ -92,14 +102,15 @@
         <ProgressBar
             android:id="@+id/barEnergy"
             style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="180dp"
-            android:layout_height="6dp"
+            android:layout_width="150dp"
+            android:layout_height="5dp"
             android:max="100"
-            android:progress="70" />
+            android:progress="70"
+            android:progressTint="#FFFFD380" />
 
         <TextView
             android:id="@+id/labelEnergy"
-            android:layout_width="180dp"
+            android:layout_width="150dp"
             android:layout_height="wrap_content"
             android:text="Energy 70%"
             android:textColor="@color/white"
@@ -109,10 +120,13 @@
             android:id="@+id/characterBubble"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@color/hikari_primary"
-            android:maxWidth="200dp"
-            android:padding="8dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/overlay_bubble_bg"
+            android:maxWidth="190dp"
+            android:paddingLeft="10dp"
+            android:paddingTop="6dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="6dp"
             android:text="Halo! Aku Hikari~"
             android:textColor="@color/white"
             android:textSize="12sp" />
@@ -120,40 +134,34 @@
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnFeed"
-                android:layout_width="wrap_content"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
                 android:minWidth="0dp"
-                android:paddingLeft="8dp"
-                android:paddingRight="8dp"
-                android:text="Feed"
-                android:textSize="11sp" />
+                android:text="@string/action_feed"
+                android:textSize="14sp" />
 
             <Button
                 android:id="@+id/btnPlay"
-                android:layout_width="wrap_content"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
                 android:layout_marginStart="4dp"
                 android:minWidth="0dp"
-                android:paddingLeft="8dp"
-                android:paddingRight="8dp"
-                android:text="Play"
-                android:textSize="11sp" />
+                android:text="@string/action_play"
+                android:textSize="14sp" />
 
             <Button
                 android:id="@+id/btnRest"
-                android:layout_width="wrap_content"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
                 android:layout_marginStart="4dp"
                 android:minWidth="0dp"
-                android:paddingLeft="8dp"
-                android:paddingRight="8dp"
-                android:text="Rest"
-                android:textSize="11sp" />
+                android:text="@string/action_rest"
+                android:textSize="14sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -164,35 +172,29 @@
 
             <Button
                 android:id="@+id/btnChat"
-                android:layout_width="wrap_content"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
                 android:minWidth="0dp"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:text="Chat"
-                android:textSize="11sp" />
+                android:text="@string/action_chat"
+                android:textSize="14sp" />
 
             <Button
                 android:id="@+id/btnJump"
-                android:layout_width="wrap_content"
+                android:layout_width="42dp"
                 android:layout_height="36dp"
                 android:layout_marginStart="4dp"
                 android:minWidth="0dp"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:text="Jump"
-                android:textSize="11sp" />
+                android:text="@string/action_jump"
+                android:textSize="14sp" />
 
             <Button
                 android:id="@+id/btnWalk"
-                android:layout_width="wrap_content"
+                android:layout_width="52dp"
                 android:layout_height="36dp"
                 android:layout_marginStart="4dp"
                 android:minWidth="0dp"
-                android:paddingLeft="10dp"
-                android:paddingRight="10dp"
-                android:text="Walk"
-                android:textSize="11sp" />
+                android:text="@string/action_walk"
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -200,7 +202,7 @@
         android:id="@+id/minimizedBadge"
         android:layout_width="56dp"
         android:layout_height="56dp"
-        android:background="@color/hikari_primary"
+        android:background="@drawable/overlay_bubble_bg"
         android:gravity="center"
         android:text="H"
         android:textColor="@color/white"

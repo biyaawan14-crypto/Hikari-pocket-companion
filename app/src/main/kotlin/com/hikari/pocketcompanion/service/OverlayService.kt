@@ -2,6 +2,7 @@ package com.hikari.pocketcompanion.service
 
 import android.app.Service
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.IBinder
 import android.view.Gravity
@@ -9,6 +10,9 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -121,6 +125,7 @@ class OverlayService : Service() {
 
         val character = view.findViewById<View>(R.id.characterImage)
         character.cameraDistance = 16f * resources.displayMetrics.density
+        setup3DWebView(character)
 
         updateUi()
         applyMinimizedState(OverlayPrefs.isMinimized(this))
@@ -356,6 +361,26 @@ class OverlayService : Service() {
         }
     }
 
+    private fun setup3DWebView(view: View) {
+        val webView = view as? WebView ?: return
+        try {
+            webView.setBackgroundColor(Color.TRANSPARENT)
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            webView.settings.javaScriptEnabled = true
+            webView.settings.domStorageEnabled = true
+            webView.settings.allowFileAccess = true
+            webView.settings.allowContentAccess = true
+            webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+            webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            webView.webViewClient = WebViewClient()
+            webView.isVerticalScrollBarEnabled = false
+            webView.isHorizontalScrollBarEnabled = false
+            webView.loadUrl("file:///android_asset/hikari3d.html")
+        } catch (e: Exception) {
+            showBubble("3D gagal dimuat: ${e.message ?: "error"}")
+        }
+    }
+
     private fun showBubble(text: String) {
         overlayView?.findViewById<TextView>(R.id.characterBubble)?.text = text
     }
@@ -463,7 +488,14 @@ class OverlayService : Service() {
     private fun stopOverlay() {
         tickJob?.cancel(); tickJob = null
         stopAutoWalk()
-        overlayView?.let { view -> try { windowManager?.removeView(view) } catch (_: Exception) {} }
+        overlayView?.let { view ->
+            try {
+                val webView = view.findViewById<View>(R.id.characterImage) as? WebView
+                webView?.stopLoading()
+                webView?.destroy()
+            } catch (_: Exception) {}
+            try { windowManager?.removeView(view) } catch (_: Exception) {}
+        }
         overlayView = null; layoutParams = null; windowManager = null
         isRunning = false
     }

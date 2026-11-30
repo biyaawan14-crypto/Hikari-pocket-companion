@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import com.hikari.pocketcompanion.util.OverlayPrefs
 import java.util.Locale
 
@@ -70,13 +69,26 @@ class VoiceEngine(private val context: Context) {
 
             val voices = engine.voices.orEmpty()
             val savedName = OverlayPrefs.getTtsVoiceName(context)
-            val chosen = voices.firstOrNull { it.name == savedName }
-                ?: voices.firstOrNull {
-                    it.locale.language.equals("id", ignoreCase = true) &&
-                        it.gender == Voice.GENDER_FEMALE
-                }
-                ?: voices.firstOrNull { it.gender == Voice.GENDER_FEMALE }
-                ?: voices.firstOrNull { it.locale.language.equals("id", ignoreCase = true) }
+            // Voice API 34 tidak mengekspos gender, jadi pilih dari nama + locale suara.
+            val isIndonesian = { v: android.speech.tts.Voice ->
+                v.locale?.language.equals("id", ignoreCase = true) ||
+                    v.name.contains("indonesia", ignoreCase = true)
+            }
+            val ordered = voices.sortedWith(
+                compareByDescending<android.speech.tts.Voice> { isIndonesian(it) && looksFemale(it.name) }
+                    .thenByDescending { isIndonesian(it) }
+                    .thenByDescending { looksFemale(it.name) }
+                    .thenBy { it.isNetworkConnectionRequired }
+                    .thenByDescending { it.quality }
+                    .thenBy { it.latency }
+            )
+            val chosen = ordered.firstOrNull { it.name == savedName }
+                ?: ordered.firstOrNull { isIndonesian(it) && looksFemale(it.name) && !it.isNetworkConnectionRequired }
+                ?: ordered.firstOrNull { isIndonesian(it) && looksFemale(it.name) }
+                ?: ordered.firstOrNull { isIndonesian(it) && !it.isNetworkConnectionRequired }
+                ?: ordered.firstOrNull { looksFemale(it.name) && !it.isNetworkConnectionRequired }
+                ?: ordered.firstOrNull { !it.isNetworkConnectionRequired }
+                ?: ordered.firstOrNull()
 
             if (chosen != null) {
                 engine.voice = chosen
@@ -126,6 +138,15 @@ class VoiceEngine(private val context: Context) {
         tts?.shutdown()
         tts = null
         ready = false
+    }
+
+    /** Heuristik nama suara perempuan untuk engine TTS yang tidak mengekspos gender. */
+    private fun looksFemale(name: String): Boolean {
+        val n = name.lowercase()
+        return listOf(
+            "female", "woman", "girl", "putri", "wanita", "perempuan",
+            "samantha", "karen", "moira", "zira", "seraphina", "aria", "susan"
+        ).any { n.contains(it) }
     }
 
     /** Buang emoji, catatan "(lapar)", dan simbol yang dibaca aneh oleh TTS. */

@@ -16,6 +16,7 @@ import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.QwenChatClient
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.MessageSender
+import com.hikari.pocketcompanion.util.OverlayPrefs
 import kotlinx.coroutines.launch
 
 class ChatActivity : AppCompatActivity() {
@@ -65,7 +66,11 @@ class ChatActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             try {
-                val answer = qwen.reply(history)
+                val answer = qwen.reply(
+                    history,
+                    OverlayPrefs.getAiEndpoint(this@ChatActivity),
+                    OverlayPrefs.getAiApiKey(this@ChatActivity)
+                )
                 history.add(CompanionMessage(answer, MessageSender.HIKARI))
                 addMessage(answer, MessageSender.HIKARI)
                 connectionStatus.text = "Terhubung ke Qwen ✨"

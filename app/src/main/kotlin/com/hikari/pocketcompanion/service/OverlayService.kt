@@ -42,6 +42,7 @@ import androidx.core.content.ContextCompat
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.ActivityBrain
 import com.hikari.pocketcompanion.data.ForegroundAppDetector
+import com.hikari.pocketcompanion.data.HybridBrain
 import com.hikari.pocketcompanion.data.RuleBasedBrain
 import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
@@ -54,6 +55,7 @@ import com.hikari.pocketcompanion.ui.MicPermissionActivity
 import com.hikari.pocketcompanion.ui.ScreenAwarenessActivity
 import com.hikari.pocketcompanion.ui.VoiceActivity
 import com.hikari.pocketcompanion.engine.BehaviorScheduler
+import com.hikari.pocketcompanion.engine.CommandRouter
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.NeedsSystem
 import com.hikari.pocketcompanion.engine.SpeechInputEngine
@@ -92,6 +94,12 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.hikari.pocketcompanion.action.STOP_OVERLAY"
         const val ACTION_CHAT = "com.hikari.pocketcompanion.action.CHAT"
         const val EXTRA_CHAT_MESSAGE = "extra_chat_message"
+        const val EXTRA_SPEAK_REPLY = "extra_speak_reply"
+        const val ACTION_RUN_COMMAND = "com.hikari.pocketcompanion.action.RUN_VOICE_COMMAND"
+        const val EXTRA_COMMAND_ACTIVITY = "extra_command_activity"
+        const val EXTRA_COMMAND_CAUSE = "extra_command_cause"
+        const val EXTRA_COMMAND_RESULT = "extra_command_result"
+        const val EXTRA_COMMAND_EXPRESSION = "extra_command_expression"
         const val ACTION_FEED = "com.hikari.pocketcompanion.action.FEED"
         const val EXTRA_FOOD_LABEL = "extra_food_label"
         const val EXTRA_FOOD_CATEGORY = "extra_food_category"
@@ -129,6 +137,7 @@ class OverlayService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val brain = RuleBasedBrain()
+    private val hybridBrain by lazy { HybridBrain(applicationContext) }
     private val activityBrain = ActivityBrain()
     private val behaviorScheduler = BehaviorScheduler()
     private val screenDetector by lazy { ForegroundAppDetector(applicationContext) }
@@ -268,7 +277,16 @@ class OverlayService : Service() {
             ACTION_CHAT -> {
                 if (characterView == null) startOverlay()
                 val msg = intent.getStringExtra(EXTRA_CHAT_MESSAGE).orEmpty()
-                if (msg.isNotBlank()) handleUserMessage(msg)
+                if (msg.isNotBlank()) {
+                    handleUserMessage(
+                        msg,
+                        speakReply = intent.getBooleanExtra(EXTRA_SPEAK_REPLY, false)
+                    )
+                }
+            }
+            ACTION_RUN_COMMAND -> {
+                if (characterView == null) startOverlay()
+                runVoiceCommand(intent)
             }
             ACTION_OPEN_CHAT -> {
                 if (characterView == null) startOverlay()
@@ -1054,24 +1072,121 @@ class OverlayService : Service() {
         val now = System.currentTimeMillis()
         lastUserTalkAt = now
         behaviorScheduler.noteUserTalk(now)
-        enterActivity(HikariActivity.TALK, manual = true)
-        showBubble("...", durationMs = 1_500)
+
+        // Cek perintah lokal dulu supaya "makan" tidak terselipi animasi TALK.
+        val command = hybridBrain.peekCommand(text)
+        enterActivity(command?.activity ?: HikariActivity.TALK, manual = true)
+        showBubble(if (command == null) "..." else "Oke~", durationMs = 1_500)
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
+
         serviceScope.launch {
-            val reply = brain.reply(text, history.toList(), stats)
-            history.add(CompanionMessage(reply, MessageSender.HIKARI))
-            showBubble(reply, durationMs = 9_000)
-            OverlayPrefs.saveLastMessage(this@OverlayService, reply)
-            updateChatStatus("💬 $reply")
+            val response = hybridBrain.respond(text, history.toList(), stats)
+            history.add(CompanionMessage(response.text, MessageSender.HIKARI))
+
+            applyBrainSideEffects(response.intent)
+
+            // Perintah lokal sudah dijalankan sebelum animasi "..." — jangan hitung dua kali.
+            val alreadyApplied = response.activity != null && response.activity == command?.activity
+            if (!alreadyApplied) {
+                response.activity?.let { activity ->
+                    val decision = behaviorScheduler
+                        .decisionFor(activity, stats, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+                        .copy(cause = response.cause, result = response.result, speak = false)
+                    applyDecision(decision, manual = true)
+                }
+            }
+
+            showBubble(response.text, durationMs = 9_000)
+            OverlayPrefs.saveLastMessage(this@OverlayService, response.text)
+            val statusIcon = if (response.source.startsWith("AI")) "🤖" else "💬"
+            updateChatStatus("$statusIcon ${response.text}")
+            debugCause = response.cause
+            debugResult = response.result
+
+            val expression = response.expression
+                ?: EmotionEngine.toneForSpeech(response.text, stats).expression
+            showTemporaryExpression(expression, 6_000L)
             if (speakReply) {
-                val tone = EmotionEngine.toneForSpeech(reply, stats)
-                showTemporaryExpression(tone.expression, 6_000L)
                 ensureOverlayVoice()
-                voiceEngine.speak(reply, tone)
+                val tone = EmotionEngine.toneForSpeech(response.text, stats)
+                    .copy(expression = expression)
+                voiceEngine.speak(response.text, tone)
             }
             saveStats()
             updateUi()
         }
+    }
+
+    /** Efek samping perintah yang menyentuh preferensi/service, bukan animasi 3D. */
+    private fun applyBrainSideEffects(intent: String) {
+        when (intent) {
+            CommandRouter.INTENT_VOICE_OFF -> {
+                if (voiceEnginesReady && speech.isListening()) speech.cancel()
+                if (voiceEnginesReady) voiceEngine.stop()
+                OverlayPrefs.setVoiceEnabled(this, false)
+                updateMicButton(false)
+                updateChatStatus("🔇 Suara dimatikan.")
+            }
+            CommandRouter.INTENT_VOICE_ON -> {
+                OverlayPrefs.setVoiceEnabled(this, true)
+                updateChatStatus("🔊 Suara Hikari aktif lagi.")
+            }
+            CommandRouter.INTENT_SCREEN_PAUSE -> {
+                OverlayPrefs.setScreenCapturePaused(this, true)
+                try {
+                    startService(Intent(this, ScreenCaptureService::class.java).apply {
+                        action = ScreenCaptureService.ACTION_PAUSE
+                    })
+                } catch (_: Exception) {}
+            }
+            CommandRouter.INTENT_SCREEN_STOP -> {
+                OverlayPrefs.setScreenCapturePaused(this, false)
+                OverlayPrefs.setScreenCaptureActive(this, false)
+                try {
+                    startService(Intent(this, ScreenCaptureService::class.java).apply {
+                        action = ScreenCaptureService.ACTION_STOP
+                    })
+                } catch (_: Exception) {}
+            }
+            CommandRouter.INTENT_SETTINGS -> {
+                try {
+                    startActivity(Intent(this, VoiceActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** Perintah dari VoiceActivity tetap dieksekusi oleh overlay yang sama. */
+    private fun runVoiceCommand(intent: Intent) {
+        val activity = CommandRouter.activityFromName(
+            intent.getStringExtra(EXTRA_COMMAND_ACTIVITY)
+        ) ?: return
+        val text = intent.getStringExtra(EXTRA_VOICE_TEXT).orEmpty()
+        val cause = intent.getStringExtra(EXTRA_COMMAND_CAUSE).orEmpty()
+            .ifBlank { "perintah suara pengguna" }
+        val result = intent.getStringExtra(EXTRA_COMMAND_RESULT).orEmpty()
+            .ifBlank { "aktivitas ${activity.label} dijalankan" }
+        val expression = CommandRouter.sanitizeExpression(
+            intent.getStringExtra(EXTRA_COMMAND_EXPRESSION)
+        )
+
+        val decision = behaviorScheduler
+            .decisionFor(activity, stats, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+            .copy(cause = cause, result = result, speak = false)
+        applyDecision(decision, manual = true)
+
+        if (text.isNotBlank()) {
+            showBubble(text, durationMs = 9_000)
+            OverlayPrefs.saveLastMessage(this, text)
+            updateChatStatus("💬 $text")
+        }
+        if (expression != null) showTemporaryExpression(expression, 6_000L)
+        debugCause = cause
+        debugResult = result
+        saveStats()
+        updateUi()
     }
 
     /** Pengguna mulai bicara lewat mikrofon: hentikan aktivitas mandiri dan dengarkan. */

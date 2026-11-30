@@ -6,15 +6,17 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
 import android.widget.Button
+import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.hikari.pocketcompanion.R
-import com.hikari.pocketcompanion.data.RuleBasedBrain
+import com.hikari.pocketcompanion.data.HybridBrain
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.SpeechInputEngine
 import com.hikari.pocketcompanion.engine.VoiceEngine
@@ -42,8 +44,12 @@ class VoiceActivity : AppCompatActivity() {
     private lateinit var voiceSwitch: Switch
     private lateinit var labelVolume: TextView
     private lateinit var labelSpeed: TextView
+    private lateinit var aiSwitch: Switch
+    private lateinit var aiEndpoint: EditText
+    private lateinit var aiApiKey: EditText
+    private lateinit var aiStatus: TextView
 
-    private val brain = RuleBasedBrain()
+    private val hybridBrain by lazy { HybridBrain(this) }
     private val history = mutableListOf<CompanionMessage>()
     private lateinit var stats: CharacterStats
     private lateinit var speech: SpeechInputEngine
@@ -137,6 +143,7 @@ class VoiceActivity : AppCompatActivity() {
         }
 
         setupSettings()
+        setupAiSettings()
         renderState()
     }
 
@@ -187,6 +194,69 @@ class VoiceActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * AI eksternal hanya aktif setelah pengguna menyetujui dialog ini.
+     * Yang dikirim hanya teks obrolan — bukan audio, foto, atau isi layar.
+     */
+    private fun setupAiSettings() {
+        aiSwitch = findViewById(R.id.switchExternalAi)
+        aiEndpoint = findViewById(R.id.editAiEndpoint)
+        aiApiKey = findViewById(R.id.editAiApiKey)
+        aiStatus = findViewById(R.id.aiStatus)
+
+        aiEndpoint.setText(OverlayPrefs.getAiEndpoint(this))
+        aiApiKey.setText(OverlayPrefs.getAiApiKey(this))
+        aiSwitch.isChecked = OverlayPrefs.isExternalAiEnabled(this)
+        renderAiStatus()
+
+        aiSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!checked) {
+                OverlayPrefs.setExternalAiEnabled(this, false)
+                renderAiStatus()
+                return@setOnCheckedChangeListener
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Aktifkan AI eksternal?")
+                .setMessage(
+                    "Hikari akan mengirim teks obrolan bebas ke endpoint yang kamu simpan. " +
+                        "Perintah seperti makan/minum/tidur tetap diproses di perangkat. " +
+                        "Audio, foto, dan layar TIDAK pernah dikirim."
+                )
+                .setPositiveButton("Ya, aktifkan") { _, _ ->
+                    saveAiSettings(silent = true)
+                    OverlayPrefs.setExternalAiEnabled(this, true)
+                    renderAiStatus()
+                }
+                .setNegativeButton("Batal") { _, _ ->
+                    aiSwitch.isChecked = false
+                }
+                .setOnCancelListener { aiSwitch.isChecked = false }
+                .show()
+        }
+
+        findViewById<Button>(R.id.btnSaveAiSettings).setOnClickListener {
+            saveAiSettings(silent = false)
+        }
+    }
+
+    private fun saveAiSettings(silent: Boolean) {
+        val endpoint = aiEndpoint.text.toString().trim()
+        val key = aiApiKey.text.toString().trim()
+        OverlayPrefs.setAiEndpoint(this, endpoint)
+        OverlayPrefs.setAiApiKey(this, key)
+        if (!silent) renderAiStatus()
+    }
+
+    private fun renderAiStatus() {
+        aiStatus.text = if (!OverlayPrefs.isExternalAiEnabled(this)) {
+            "AI eksternal: MATI. Hikari memakai otak lokal + perintah offline."
+        } else if (OverlayPrefs.getAiEndpoint(this).isBlank()) {
+            "AI eksternal: AKTIF, tapi endpoint masih kosong. Isi dulu ya~"
+        } else {
+            "AI eksternal: AKTIF (teks obrolan dikirim ke endpoint kamu)."
+        }
+    }
+
     private fun startListening() {
         if (listenState != SpeechInputEngine.State.IDLE) return
         if (isSpeaking) voice.stop()
@@ -209,18 +279,49 @@ class VoiceActivity : AppCompatActivity() {
         notifyOverlay(text, "talk", speaking = false)
 
         lifecycleScope.launch {
-            val reply = brain.reply(text, history.toList(), stats)
-            history.add(CompanionMessage(reply, MessageSender.HIKARI))
-            appendTranscript("Hikari", reply)
-            OverlayPrefs.saveLastMessage(this@VoiceActivity, reply)
+            val response = hybridBrain.respond(text, history.toList(), stats)
+            history.add(CompanionMessage(response.text, MessageSender.HIKARI))
+            appendTranscript("Hikari", response.text)
+            OverlayPrefs.saveLastMessage(this@VoiceActivity, response.text)
 
-            val tone = EmotionEngine.toneForSpeech(reply, stats)
-            notifyOverlay(reply, tone.expression, speaking = true)
+            val expression = response.expression
+                ?: EmotionEngine.toneForSpeech(response.text, stats).expression
+            val tone = EmotionEngine.toneForSpeech(response.text, stats)
+                .copy(expression = expression)
+
+            if (response.activity != null) {
+                notifyCommand(response.activity.name, response, expression)
+            } else {
+                notifyOverlay(response.text, expression, speaking = true)
+            }
+
             if (OverlayPrefs.isVoiceEnabled(this@VoiceActivity)) {
-                voice.speak(reply, tone)
+                voice.speak(response.text, tone)
             } else {
                 renderState()
             }
+        }
+    }
+
+    /** Perintah suara diteruskan ke overlay supaya animasi & kebutuhan tetap konsisten. */
+    private fun notifyCommand(
+        activityName: String,
+        response: HybridBrain.Reply,
+        expression: String
+    ) {
+        if (!OverlayService.isRunning) return
+        val intent = Intent(this, OverlayService::class.java).apply {
+            action = OverlayService.ACTION_RUN_COMMAND
+            putExtra(OverlayService.EXTRA_COMMAND_ACTIVITY, activityName)
+            putExtra(OverlayService.EXTRA_COMMAND_CAUSE, response.cause)
+            putExtra(OverlayService.EXTRA_COMMAND_RESULT, response.result)
+            putExtra(OverlayService.EXTRA_COMMAND_EXPRESSION, expression)
+            putExtra(OverlayService.EXTRA_VOICE_TEXT, response.text)
+        }
+        try {
+            startService(intent)
+        } catch (_: Exception) {
+            Unit
         }
     }
 

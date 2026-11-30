@@ -27,6 +27,11 @@ object OverlayPrefs {
     private const val KEY_VOICE_PITCH = "voice_pitch"
     private const val KEY_TTS_VOICE_NAME = "tts_voice_name"
 
+    // Hybrid AI Brain
+    private const val KEY_EXTERNAL_AI_ENABLED = "external_ai_enabled"
+    private const val KEY_AI_ENDPOINT = "chat_ai_endpoint"
+    private const val KEY_AI_API_KEY = "chat_ai_api_key"
+
     // Screen Awareness System
     private const val KEY_SCREEN_AWARENESS_ENABLED = "screen_awareness_enabled"
     private const val KEY_SCREEN_VISUAL_ENABLED = "screen_visual_enabled"
@@ -144,6 +149,33 @@ object OverlayPrefs {
 
     fun setTtsVoiceName(context: Context, name: String) {
         prefs(context).edit().putString(KEY_TTS_VOICE_NAME, name).apply()
+    }
+
+    // ---- Hybrid AI Brain ----
+
+    /**
+     * Default mati. Perintah lokal tetap jalan; hanya obrolan bebas yang boleh
+     * dikirim setelah pengguna menyetujui dialog di panel pengaturan.
+     */
+    fun isExternalAiEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_EXTERNAL_AI_ENABLED, false)
+
+    fun setExternalAiEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_EXTERNAL_AI_ENABLED, enabled).apply()
+    }
+
+    fun getAiEndpoint(context: Context): String =
+        prefs(context).getString(KEY_AI_ENDPOINT, "").orEmpty().trim()
+
+    fun setAiEndpoint(context: Context, endpoint: String) {
+        prefs(context).edit().putString(KEY_AI_ENDPOINT, endpoint.trim()).apply()
+    }
+
+    fun getAiApiKey(context: Context): String =
+        prefs(context).getString(KEY_AI_API_KEY, "").orEmpty().trim()
+
+    fun setAiApiKey(context: Context, apiKey: String) {
+        prefs(context).edit().putString(KEY_AI_API_KEY, apiKey.trim()).apply()
     }
 
     // ---- Screen Awareness System ----

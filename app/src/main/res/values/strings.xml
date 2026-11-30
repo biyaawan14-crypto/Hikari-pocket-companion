@@ -40,7 +40,7 @@
     <string name="overlay_chat_mic">🎤</string>
     <string name="overlay_chat_mic_stop">⏹</string>
     <string name="overlay_chat_settings">⚙</string>
-    <string name="overlay_chat_settings_desc">Pengaturan suara Hikari</string>
+    <string name="overlay_chat_settings_desc">Pengaturan suara &amp; AI Hikari</string>
     <string name="overlay_chat_close">Tutup chat</string>
     <string name="overlay_chat_status">💬 Ketik pesan atau tekan mic untuk bicara</string>
     <string name="overlay_chat_listening">🎤 MENDENGARKAN — bicara sekarang</string>

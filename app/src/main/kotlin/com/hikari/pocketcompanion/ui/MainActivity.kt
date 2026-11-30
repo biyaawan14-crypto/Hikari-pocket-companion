@@ -37,6 +37,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnOpenChat).setOnClickListener {
             startActivity(Intent(this, ChatActivity::class.java))
         }
+        findViewById<Button>(R.id.btnOpenVoice).setOnClickListener {
+            startActivity(Intent(this, VoiceActivity::class.java))
+        }
         findViewById<Button>(R.id.btnOpenFood).setOnClickListener {
             startActivity(Intent(this, FoodActivity::class.java))
         }

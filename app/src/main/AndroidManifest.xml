@@ -13,11 +13,23 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Feedback getar saat karakter disentuh -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Voice Companion: izin diminta saat tombol mendengarkan ditekan -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <!-- Kamera untuk memotret makanan (opsional, galeri tetap bisa dipakai) -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
+
+    <!-- Android 11+ perlu query agar SpeechRecognizer dapat menemukan layanan STT sistem -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:hardwareAccelerated="true"
@@ -51,6 +63,11 @@
             android:name=".ui.FoodActivity"
             android:exported="false"
             android:label="@string/food_title"
+            android:theme="@style/Theme.HikariPocketCompanion" />
+        <activity
+            android:name=".ui.VoiceActivity"
+            android:exported="false"
+            android:label="@string/voice_title"
             android:theme="@style/Theme.HikariPocketCompanion" />
 
         <!-- Foto kamera disimpan di cache aplikasi dan dibagikan lewat FileProvider -->

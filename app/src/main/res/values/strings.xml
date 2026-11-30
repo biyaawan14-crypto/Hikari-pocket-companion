@@ -20,6 +20,17 @@
     <string name="action_random">🎲 Acak</string>
     <string name="action_reset_size">↺ Reset ukuran</string>
 
+    <!-- Voice Companion System -->
+    <string name="action_voice">🎤 Voice Chat</string>
+    <string name="voice_title">Voice Companion 🎙️</string>
+    <string name="voice_start">🎤 Mulai Mendengarkan</string>
+    <string name="voice_stop">⏹ Berhenti</string>
+    <string name="voice_ready">🎙️ Siap mendengarkan</string>
+    <string name="voice_listening">🎤 MENDENGARKAN — bicara sekarang</string>
+    <string name="voice_processing">⏳ Memahami ucapan...</string>
+    <string name="voice_speaking">🔊 Hikari berbicara...</string>
+    <string name="voice_permission_denied">Izin mikrofon ditolak. Hikari belum boleh mendengar~</string>
+
     <!-- Food Recognition & Feeding -->
     <string name="action_feed_camera">🍽️ Feed Hikari (Kamera/Galeri)</string>
     <string name="food_title">Feed Hikari 🍽️</string>

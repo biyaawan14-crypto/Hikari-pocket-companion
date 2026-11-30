@@ -76,4 +76,56 @@ object EmotionEngine {
     }
 
     fun isHungry(stats: CharacterStats): Boolean = stats.hunger < 30
+
+    /**
+     * Intonasi + ekspresi untuk kalimat yang akan dibacakan TTS.
+     * pitch/rate adalah pengali terhadap pengaturan volume/kecepatan pengguna.
+     */
+    data class VoiceTone(
+        val expression: String,
+        val pitch: Float,
+        val rate: Float,
+        val label: String
+    )
+
+    fun toneForSpeech(text: String, stats: CharacterStats): VoiceTone {
+        val lower = text.lowercase()
+        return when {
+            lower.contains("sedih") || lower.contains("capek") ||
+                lower.contains("lelah") || lower.contains("stres") ||
+                lower.contains("duka") || lower.contains("menyesal") ->
+                // "hungry" memakai clip Emotion_Sad di model 3D.
+                VoiceTone("hungry", 0.94f, 0.92f, "sedih")
+
+            lower.contains("ngantuk") || lower.contains("tidur") ||
+                lower.contains("istirahat") || lower.contains("zzz") ->
+                VoiceTone("sleepy", 0.92f, 0.88f, "ngantuk")
+
+            lower.contains("lapar") || lower.contains("kenyang") ->
+                VoiceTone("hungry", 0.96f, 1.0f, "lapar")
+
+            lower.contains("senang") || lower.contains("happy") ||
+                lower.contains("bahagia") || lower.contains("asyik") ||
+                lower.contains("seru") || lower.contains("haha") ||
+                lower.contains("hehe") || lower.contains("yay") ||
+                lower.contains("makasih") || lower.contains("terima kasih") ->
+                VoiceTone("happy", 1.08f, 1.08f, "senang")
+
+            lower.contains("?") || lower.contains("apa ") ||
+                lower.contains("kenapa") || lower.contains("gimana") ||
+                lower.contains("hmm") || lower.contains("penasaran") ->
+                VoiceTone("think", 1.0f, 0.96f, "penasaran")
+
+            else -> when (stats.dominantMood()) {
+                CharacterMood.HUNGRY -> VoiceTone("hungry", 0.96f, 1.0f, "lapar")
+                CharacterMood.SLEEPY -> VoiceTone("sleepy", 0.92f, 0.9f, "ngantuk")
+                CharacterMood.BORED -> VoiceTone("think", 1.0f, 0.96f, "bosan")
+                CharacterMood.PLAYFUL, CharacterMood.HAPPY ->
+                    VoiceTone("happy", 1.06f, 1.06f, "ceria")
+                CharacterMood.TALKING -> VoiceTone("talk", 1.02f, 1.0f, "ngobrol")
+                CharacterMood.THINKING -> VoiceTone("think", 1.0f, 0.96f, "mikir")
+                else -> VoiceTone("talk", 1.02f, 1.0f, "ramah")
+            }
+        }
+    }
 }

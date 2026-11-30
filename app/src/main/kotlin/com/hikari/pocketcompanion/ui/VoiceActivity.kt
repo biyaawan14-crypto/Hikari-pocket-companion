@@ -1,0 +1,292 @@
+package com.hikari.pocketcompanion.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Looper
+import android.widget.Button
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.hikari.pocketcompanion.R
+import com.hikari.pocketcompanion.data.RuleBasedBrain
+import com.hikari.pocketcompanion.engine.EmotionEngine
+import com.hikari.pocketcompanion.engine.SpeechInputEngine
+import com.hikari.pocketcompanion.engine.VoiceEngine
+import com.hikari.pocketcompanion.model.CharacterStats
+import com.hikari.pocketcompanion.model.CompanionMessage
+import com.hikari.pocketcompanion.model.MessageSender
+import com.hikari.pocketcompanion.service.OverlayService
+import com.hikari.pocketcompanion.util.OverlayPrefs
+import kotlinx.coroutines.launch
+
+/**
+ * Percakapan suara dua arah dengan Hikari.
+ *
+ * Privasi: RECORD_AUDIO diminta saat tombol mulai ditekan, dan sesi dengar
+ * dihentikan otomatis setelah satu kalimat selesai. Tidak ada audio yang
+ * disimpan aplikasi; pengenalan memakai layanan sistem (diutamakan offline).
+ */
+class VoiceActivity : AppCompatActivity() {
+
+    private lateinit var stateText: TextView
+    private lateinit var transcriptText: TextView
+    private lateinit var partialText: TextView
+    private lateinit var btnStart: Button
+    private lateinit var btnStop: Button
+    private lateinit var voiceSwitch: Switch
+    private lateinit var labelVolume: TextView
+    private lateinit var labelSpeed: TextView
+
+    private val brain = RuleBasedBrain()
+    private val history = mutableListOf<CompanionMessage>()
+    private lateinit var stats: CharacterStats
+    private lateinit var speech: SpeechInputEngine
+    private lateinit var voice: VoiceEngine
+
+    private var listenState = SpeechInputEngine.State.IDLE
+    private var isSpeaking = false
+    private var pendingStartAfterPermission = false
+    private var firstMessage = true
+
+    private val micLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && pendingStartAfterPermission) {
+            pendingStartAfterPermission = false
+            startListening()
+        } else if (!granted) {
+            pendingStartAfterPermission = false
+            appendSystem(
+                "Izin mikrofon ditolak. Hikari belum boleh mendengar~ " +
+                    "Beri izin lewat pengaturan aplikasi bila berubah pikiran."
+            )
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_voice)
+
+        stateText = findViewById(R.id.voiceState)
+        transcriptText = findViewById(R.id.voiceTranscript)
+        partialText = findViewById(R.id.voicePartial)
+        btnStart = findViewById(R.id.btnListenStart)
+        btnStop = findViewById(R.id.btnListenStop)
+        voiceSwitch = findViewById(R.id.switchVoiceEnabled)
+        labelVolume = findViewById(R.id.labelVolume)
+        labelSpeed = findViewById(R.id.labelSpeed)
+
+        stats = OverlayPrefs.getStats(this)
+        voice = VoiceEngine(this)
+        speech = SpeechInputEngine(this)
+
+        speech.onState = { state ->
+            ui {
+                listenState = state
+                if (state == SpeechInputEngine.State.LISTENING) partialText.text = "..."
+                if (state == SpeechInputEngine.State.IDLE) partialText.text = ""
+                renderState()
+            }
+        }
+        speech.onPartial = { text ->
+            ui { partialText.text = if (text.isBlank()) "..." else "Kamu: $text" }
+        }
+        speech.onText = { text ->
+            ui {
+                partialText.text = ""
+                onUserSpeech(text)
+            }
+        }
+        speech.onError = { message ->
+            ui {
+                partialText.text = ""
+                appendSystem(message)
+            }
+        }
+        voice.onSpeakingChanged = { speaking ->
+            ui {
+                isSpeaking = speaking
+                renderState()
+            }
+        }
+        voice.setReadyListener { ok ->
+            ui {
+                if (!ok) appendSystem("Suara TTS belum tersedia di perangkat ini. Teks tetap tampil ya~")
+            }
+        }
+
+        if (!speech.isAvailable()) {
+            btnStart.isEnabled = false
+            appendSystem(
+                "Pengenalan suara tidak tersedia. Pastikan layanan Google / speech-to-text " +
+                    "terpasang di perangkat."
+            )
+        }
+
+        btnStart.setOnClickListener { startListening() }
+        btnStop.setOnClickListener {
+            speech.cancel()
+            partialText.text = ""
+            appendSystem("Mendengarkan dihentikan.")
+        }
+
+        setupSettings()
+        renderState()
+    }
+
+    private fun setupSettings() {
+        voiceSwitch.isChecked = OverlayPrefs.isVoiceEnabled(this)
+        voiceSwitch.setOnCheckedChangeListener { _, checked ->
+            OverlayPrefs.setVoiceEnabled(this, checked)
+            if (!checked) voice.stop()
+        }
+
+        val volume = OverlayPrefs.getVoiceVolume(this)
+        val volumeSeek = findViewById<SeekBar>(R.id.seekVolume)
+        volumeSeek.progress = (volume * 100).toInt()
+        labelVolume.text = "Volume: ${volumeSeek.progress}%"
+        volumeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                labelVolume.text = "Volume: $progress%"
+                if (fromUser) OverlayPrefs.setVoiceVolume(this@VoiceActivity, progress / 100f)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        val rate = OverlayPrefs.getVoiceRate(this)
+        val speedSeek = findViewById<SeekBar>(R.id.seekSpeed)
+        speedSeek.progress = (rate * 100).toInt().coerceIn(50, 150)
+        labelSpeed.text = "Kecepatan: ${speedSeek.progress / 100f}x"
+        speedSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val safe = progress.coerceIn(50, 150)
+                labelSpeed.text = "Kecepatan: ${safe / 100f}x"
+                if (fromUser) OverlayPrefs.setVoiceRate(this@VoiceActivity, safe / 100f)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+
+        findViewById<Button>(R.id.btnTestVoice).setOnClickListener {
+            if (!voice.isReady()) {
+                appendSystem("TTS belum siap. Coba lagi sebentar ya~")
+                return@setOnClickListener
+            }
+            val sample = "Halo! Aku Hikari, companion suaramu~ Senang bisa ngobrol sama kamu."
+            appendTranscript("Hikari", sample)
+            voice.speak(sample, EmotionEngine.toneForSpeech(sample, stats), force = true)
+        }
+    }
+
+    private fun startListening() {
+        if (listenState != SpeechInputEngine.State.IDLE) return
+        if (isSpeaking) voice.stop()
+
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            pendingStartAfterPermission = true
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        speech.start()
+    }
+
+    private fun onUserSpeech(text: String) {
+        appendTranscript("Kamu", text)
+        history.add(CompanionMessage(text, MessageSender.USER))
+        // User bicara: Hikari berhenti dari aktivitas mandiri dan benar-benar mendengar.
+        notifyOverlay(text, "talk", speaking = false)
+
+        lifecycleScope.launch {
+            val reply = brain.reply(text, history.toList(), stats)
+            history.add(CompanionMessage(reply, MessageSender.HIKARI))
+            appendTranscript("Hikari", reply)
+            OverlayPrefs.saveLastMessage(this@VoiceActivity, reply)
+
+            val tone = EmotionEngine.toneForSpeech(reply, stats)
+            notifyOverlay(reply, tone.expression, speaking = true)
+            if (OverlayPrefs.isVoiceEnabled(this@VoiceActivity)) {
+                voice.speak(reply, tone)
+            } else {
+                renderState()
+            }
+        }
+    }
+
+    /** Tampilkan balasan juga di overlay saat karakter sedang aktif. */
+    private fun notifyOverlay(text: String, expression: String, speaking: Boolean) {
+        if (!OverlayService.isRunning) return
+        val intent = Intent(this, OverlayService::class.java).apply {
+            action = if (speaking) OverlayService.ACTION_VOICE_REPLY else OverlayService.ACTION_VOICE_USER_TALK
+            putExtra(OverlayService.EXTRA_VOICE_TEXT, text)
+            putExtra(OverlayService.EXTRA_VOICE_EXPRESSION, expression)
+        }
+        try {
+            startService(intent)
+        } catch (_: Exception) {
+            Unit
+        }
+    }
+
+    private fun ui(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else runOnUiThread(block)
+    }
+
+    private fun appendTranscript(who: String, text: String) {
+        if (firstMessage) {
+            transcriptText.text = ""
+            firstMessage = false
+        }
+        val current = transcriptText.text.toString()
+        val next = if (current.isBlank()) "$who: $text" else "$current\n\n$who: $text"
+        transcriptText.text = next
+        transcriptText.post { (transcriptText.parent as? android.widget.ScrollView)?.fullScroll(android.view.View.FOCUS_DOWN) }
+    }
+
+    private fun appendSystem(text: String) {
+        if (firstMessage) {
+            transcriptText.text = ""
+            firstMessage = false
+        }
+        val current = transcriptText.text.toString()
+        transcriptText.text = if (current.isBlank()) text else "$current\n\n$text"
+    }
+
+    private fun renderState() {
+        stateText.text = when {
+            listenState == SpeechInputEngine.State.LISTENING ->
+                "🎤 MENDENGARKAN — bicara sekarang (${OverlayPrefs.getVoiceRate(this)}x suara Hikari)"
+
+            listenState == SpeechInputEngine.State.PROCESSING -> "⏳ Memahami ucapan..."
+            isSpeaking -> "🔊 Hikari berbicara..."
+            !speech.isAvailable() -> "⚠️ Pengenalan suara tidak tersedia"
+            else -> "🎙️ Siap mendengarkan"
+        }
+        btnStart.isEnabled = listenState == SpeechInputEngine.State.IDLE &&
+            !isSpeaking && speech.isAvailable()
+        btnStop.isEnabled = listenState != SpeechInputEngine.State.IDLE
+    }
+
+    override fun onPause() {
+        speech.cancel()
+        voice.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        speech.destroy()
+        voice.shutdown()
+        super.onDestroy()
+    }
+}

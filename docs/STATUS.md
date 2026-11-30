@@ -1,6 +1,6 @@
 # Status Progres
 
-Pembaruan: 2026-12-01 (batch autonomous daily life system)
+Pembaruan: 2026-12-01 (batch voice companion system)
 
 ## Selesai
 
@@ -19,6 +19,7 @@ Pembaruan: 2026-12-01 (batch autonomous daily life system)
 - GitHub Actions workflow untuk build APK.
 - **Food Recognition & Feeding:** tombol `🍽️ Feed Hikari` di MainActivity dan HUD; ambil foto via kamera (FileProvider) atau pilih dari galeri; analisis dengan ML Kit Image Labeling lokal (bundled) atau AI eksternal opsional yang **hanya dikirim setelah konfirmasi**; marker kategori (donat, pizza, sayur, buah, nasi, roti, daging, dessert, minuman, makanan umum); respons + ekspresi 3D per makanan; animasi `eat` lalu ekspresi reaksi; `NeedsSystem.feed()` menambah Hunger/Fun/Mood/Affection; riwayat dan koleksi favorit tersimpan di SharedPreferences; integrasi penuh dengan `EmotionEngine` + `NeedsSystem`.
 - **Autonomous Daily Life System + Behavior Scheduler:** `BehaviorScheduler` memilih aktivitas mandiri dari kebutuhan (Hunger/Fun/Energy), jadwal waktu, dan suasana hati. Aktivitas baru: bangun tidur, mengantuk, tidur, bermain, duduk santai, melihat sekeliling, menari, bernyanyi, melamun, membaca, menunggu pengguna, menyapa pengguna. Tiap keputusan punya `cause` (penyebab), `durationMs` (durasi), `transition` (aksi 3D), `result` (efek kebutuhan), dan flag `speak`; semuanya terlihat di debug panel (long-press HUD). Anti-pengulangan memakai riwayat 4 aktivitas terakhir + cooldown per aktivitas. Jadwal tidur 22.00–04.59; "bangun tidur" dipicu sekali sehari saat fase pagi. Perubahan fase waktu (pagi/siang/sore/malam) memicu reaksi otomatis. Aktivitas mandiri berhenti saat pengguna mengajak bicara. Gerbang `shouldSpeak()` mencegah Hikari terus-menerus mengganggu (jeda minimum 25 detik, diam saat malam, dan sebagian aktivitas memang tanpa bubble).
+- **Voice Companion System:** TTS bawaan Android (`VoiceEngine`) dengan suara perempuan (diutamakan Indonesia), pitch ceria ~1.08, tanpa unduhan model; STT memakai `SpeechRecognizer` sistem (`SpeechInputEngine`, diutamakan offline, Bahasa Indonesia) — tidak ada audio yang disimpan/dikirim aplikasi. Tombol `🎤 Mulai / ⏹ Berhenti`, indikator mikrofon aktif + transisi "memahami" + "Hikari berbicara", transkrip dua arah, dan balasan suara dari `RuleBasedBrain`. `EmotionEngine.toneForSpeech()` memetakan emosi kalimat ke pitch/rate + ekspresi 3D (senang, sedih, ngantuk, lapar, penasaran). Pengaturan: auto-TTS on/off, volume, kecepatan 0,5x–1,5x, dan tombol coba suara. Izin `RECORD_AUDIO` diminta **hanya** saat tombol mulai ditekan; mikrofon otomatis mati setelah satu kalimat, saat tombol berhenti, atau saat Activity di-pause. Kegagalan STT (izin ditolak/gagal, tanpa suara, tak ada kecocokan, sibuk, jaringan, bahasa belum tersedia) ditampilkan dengan pesan ramah Indonesia. VoiceActivity bisa dibuka dari MainActivity atau tombol `🎤 Voice Chat` di HUD; balasan juga muncul sebagai bubble + ekspresi di overlay.
 
 ## Catatan
 
@@ -38,4 +39,4 @@ Pembaruan: 2026-12-01 (batch autonomous daily life system)
 - Riwayat chat dan quick reply.
 - Pengaturan transparansi/interval decay.
 - Integrasi AI API/LLM opsional.
-- Opsi suara on/off via HUD (sekarang selalu aktif tapi sangat pelan).
+- Integrasi voice ke LLM/AI eksternal opsional (sekarang memakai `RuleBasedBrain` lokal).

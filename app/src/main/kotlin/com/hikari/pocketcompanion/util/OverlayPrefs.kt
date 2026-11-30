@@ -20,6 +20,13 @@ object OverlayPrefs {
     private const val KEY_DEBUG_VISIBLE = "debug_visible"
     private const val KEY_LAST_WAKE_DAY = "last_wake_day"
 
+    // Voice Companion System
+    private const val KEY_VOICE_ENABLED = "voice_enabled"
+    private const val KEY_VOICE_VOLUME = "voice_volume"
+    private const val KEY_VOICE_RATE = "voice_rate"
+    private const val KEY_VOICE_PITCH = "voice_pitch"
+    private const val KEY_TTS_VOICE_NAME = "tts_voice_name"
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -92,5 +99,43 @@ object OverlayPrefs {
 
     fun setLastWakeDay(context: Context, dayOfYear: Int) {
         prefs(context).edit().putInt(KEY_LAST_WAKE_DAY, dayOfYear).apply()
+    }
+
+    // ---- Voice Companion ----
+
+    fun isVoiceEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VOICE_ENABLED, true)
+
+    fun setVoiceEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VOICE_ENABLED, enabled).apply()
+    }
+
+    fun getVoiceVolume(context: Context): Float =
+        prefs(context).getFloat(KEY_VOICE_VOLUME, 0.9f).coerceIn(0f, 1f)
+
+    fun setVoiceVolume(context: Context, volume: Float) {
+        prefs(context).edit().putFloat(KEY_VOICE_VOLUME, volume.coerceIn(0f, 1f)).apply()
+    }
+
+    fun getVoiceRate(context: Context): Float =
+        prefs(context).getFloat(KEY_VOICE_RATE, 1.0f).coerceIn(0.5f, 1.5f)
+
+    fun setVoiceRate(context: Context, rate: Float) {
+        prefs(context).edit().putFloat(KEY_VOICE_RATE, rate.coerceIn(0.5f, 1.5f)).apply()
+    }
+
+    /** Pitch dasar sedikit di atas normal supaya terdengar lebih ceria/anime. */
+    fun getVoicePitch(context: Context): Float =
+        prefs(context).getFloat(KEY_VOICE_PITCH, 1.08f).coerceIn(0.7f, 1.4f)
+
+    fun setVoicePitch(context: Context, pitch: Float) {
+        prefs(context).edit().putFloat(KEY_VOICE_PITCH, pitch.coerceIn(0.7f, 1.4f)).apply()
+    }
+
+    fun getTtsVoiceName(context: Context): String =
+        prefs(context).getString(KEY_TTS_VOICE_NAME, "").orEmpty()
+
+    fun setTtsVoiceName(context: Context, name: String) {
+        prefs(context).edit().putString(KEY_TTS_VOICE_NAME, name).apply()
     }
 }

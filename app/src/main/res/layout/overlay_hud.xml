@@ -241,6 +241,19 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/btnVoice"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="@string/action_voice"
+            android:textColor="@color/white"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/btnResetSize"
             android:layout_width="match_parent"
             android:layout_height="32dp"

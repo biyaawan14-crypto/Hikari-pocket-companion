@@ -41,6 +41,7 @@ import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.ui.FoodActivity
+import com.hikari.pocketcompanion.ui.VoiceActivity
 import com.hikari.pocketcompanion.engine.BehaviorScheduler
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.NeedsSystem
@@ -81,6 +82,12 @@ class OverlayService : Service() {
         const val EXTRA_FOOD_CONFIDENCE = "extra_food_confidence"
         const val EXTRA_FOOD_SOURCE = "extra_food_source"
         const val EXTRA_FOOD_FAVORITE = "extra_food_favorite"
+
+        // Voice Companion System
+        const val ACTION_VOICE_USER_TALK = "com.hikari.pocketcompanion.action.VOICE_USER_TALK"
+        const val ACTION_VOICE_REPLY = "com.hikari.pocketcompanion.action.VOICE_REPLY"
+        const val EXTRA_VOICE_TEXT = "extra_voice_text"
+        const val EXTRA_VOICE_EXPRESSION = "extra_voice_expression"
 
         @Volatile
         var isRunning: Boolean = false
@@ -221,6 +228,15 @@ class OverlayService : Service() {
             ACTION_FEED -> {
                 if (PermissionHelper.canDrawOverlays(this)) startOverlay()
                 handleFoodFeed(intent)
+            }
+            ACTION_VOICE_USER_TALK -> {
+                val text = intent.getStringExtra(EXTRA_VOICE_TEXT).orEmpty()
+                handleVoiceUserTalk(text)
+            }
+            ACTION_VOICE_REPLY -> {
+                val text = intent.getStringExtra(EXTRA_VOICE_TEXT).orEmpty()
+                val expression = intent.getStringExtra(EXTRA_VOICE_EXPRESSION).orEmpty()
+                handleVoiceReply(text, expression)
             }
             else -> startOverlay()
         }
@@ -419,6 +435,14 @@ class OverlayService : Service() {
 
         chat.setOnClickListener {
             val i = Intent(this, ChatInputActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(i)
+        }
+
+        val voice = view.findViewById<Button>(R.id.btnVoice)
+        voice.setOnClickListener {
+            val i = Intent(this, VoiceActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(i)
@@ -728,6 +752,40 @@ class OverlayService : Service() {
             saveStats()
             updateUi()
         }
+    }
+
+    /** Pengguna mulai bicara lewat mikrofon: hentikan aktivitas mandiri dan dengarkan. */
+    private fun handleVoiceUserTalk(text: String) {
+        val now = System.currentTimeMillis()
+        lastUserTalkAt = now
+        behaviorScheduler.noteUserTalk(now)
+        enterActivity(HikariActivity.TALK, manual = true)
+        showBubble(
+            if (text.isBlank()) "Aku dengerin ya~" else "Aku dengerin: \"$text\"",
+            durationMs = 3_000
+        )
+        showTemporaryExpression("talk", 2_000L)
+    }
+
+    /**
+     * Balasan VoiceActivity ditampilkan di overlay dengan ekspresi sesuai intonasi.
+     * TTS tetap diputar oleh VoiceActivity, jadi tidak ada dua TTS bersamaan.
+     */
+    private fun handleVoiceReply(text: String, expression: String) {
+        if (text.isBlank()) return
+        val now = System.currentTimeMillis()
+        lastUserTalkAt = now
+        behaviorScheduler.noteUserTalk(now)
+        enterActivity(HikariActivity.TALK, manual = true)
+        showBubble(text, durationMs = 9_000)
+        OverlayPrefs.saveLastMessage(this, text)
+
+        val action = expression.ifBlank { "talk" }
+        showTemporaryExpression(action, 6_000L)
+        debugCause = "percakapan suara"
+        debugResult = "ekspresi=$action, bubble=9s"
+        saveStats()
+        updateUi()
     }
 
     /**

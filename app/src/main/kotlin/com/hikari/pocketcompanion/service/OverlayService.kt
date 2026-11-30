@@ -117,7 +117,6 @@ class OverlayService : Service() {
     private var use3DFallback = false
 
     private var characterScale = 1f
-    private var scaleStart = 1f
     private var isPinching = false
     private var wasDragged = false
     private var suppressGestureUntil = 0L
@@ -173,7 +172,6 @@ class OverlayService : Service() {
                 isPinching = true
                 wasDragged = true
                 suppressGestureUntil = Long.MAX_VALUE
-                scaleStart = characterScale
                 flingJob?.cancel()
                 autoWalkPausedUntil = Long.MAX_VALUE
                 characterView?.findViewById<TextView>(R.id.characterHearts)?.visibility = View.GONE
@@ -181,8 +179,12 @@ class OverlayService : Service() {
             }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                characterScale = (scaleStart * detector.scaleFactor).coerceIn(0.6f, 2.0f)
-                applyCharacterScale(characterScale)
+                // scaleFactor adalah faktor INKREMEN sejak callback terakhir, bukan sejak
+                // awal gestur. Mengalikannya dengan scaleStart tiap frame bikin zoom
+                // bertambah eksponensial ("ngezoom sendiri").
+                val factor = detector.scaleFactor
+                if (!factor.isFinite() || factor <= 0f) return true
+                applyCharacterScale(characterScale * factor)
                 return true
             }
 
@@ -455,6 +457,14 @@ class OverlayService : Service() {
                     event.actionMasked == MotionEvent.ACTION_CANCEL
                 ) {
                     isDragging = false
+                    // Kalau onScaleEnd terlewat (gestur dibatalkan), jangan biarkan
+                    // suppressGestureUntil=Long.MAX_VALUE mengunci semua sentuhan.
+                    if (isPinching) {
+                        isPinching = false
+                        suppressGestureUntil = System.currentTimeMillis() + 350L
+                        autoWalkPausedUntil = System.currentTimeMillis() + 1_200L
+                        OverlayPrefs.setCharacterScale(this@OverlayService, characterScale)
+                    }
                 }
                 return@setOnTouchListener true
             }

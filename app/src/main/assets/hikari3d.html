@@ -43,6 +43,9 @@
 
   <script>
     const statusEl = document.getElementById('status');
+    const BUILD_TAG = '2026-12-01-gesture-polish';
+    let lastTouchType = 'idle';
+    let lastRenderer = 'unknown';
     function showStatus(msg) {
       statusEl.style.display = 'block';
       statusEl.textContent = msg;
@@ -92,7 +95,10 @@
       happy:    { clip: 'Emotion_Happy',   orbit: '-10deg 72deg 100%', exposure: '1.12' },
       hungry:   { clip: 'Emotion_Sad',     orbit: '8deg 80deg 108%',   exposure: '0.98' },
       sleepy:   { clip: 'Gesture_Sleep',   orbit: '20deg 84deg 112%',  exposure: '0.90' },
-      blink:    { clip: 'Face_Blink',      orbit: '0deg 75deg 105%',   exposure: '1.05' }
+      blink:    { clip: 'Face_Blink',      orbit: '0deg 75deg 105%',   exposure: '1.05' },
+      cheer:    { clip: 'Gesture_Cheer',   orbit: '0deg 72deg 100%',   exposure: '1.14' },
+      hug:      { clip: 'Emotion_Happy',   orbit: '0deg 78deg 98%',    exposure: '1.10' },
+      surprised:{ clip: 'Emotion_Surprised', orbit: '0deg 74deg 102%', exposure: '1.10' }
     };
 
     window.setAction = function(name) {
@@ -112,8 +118,29 @@
       window.setAction(map[mood] || 'idle');
     };
 
+    // Dipanggil dari OverlayService saat tap/double/long/swipe.
+    // x, y dinormalisasi 0..1 relatif terhadap area karakter.
+    window.onTouch = function(type, x, y) {
+      lastTouchType = String(type || 'tap');
+      const map = { tap: 'happy', double: 'cheer', long: 'hug', swipe: 'surprised', tickle: 'surprised' };
+      const action = map[lastTouchType] || 'happy';
+      window.setAction(action);
+      if (!customElements.get('model-viewer')) return;
+      // Sedikit menoleh ke arah jari tanpa mengubah container WebView.
+      const az = Math.max(-18, Math.min(18, (Number(x) - 0.5) * 36));
+      const pol = Math.max(62, Math.min(86, 75 - (Number(y) - 0.5) * 16));
+      mv.cameraOrbit = az.toFixed(1) + 'deg ' + pol.toFixed(1) + 'deg 102%';
+    };
+
+    window.getDiagnostics = function() {
+      return [BUILD_TAG, lastTouchType, currentAction,
+        mv && mv.loaded ? 'loaded' : 'loading',
+        mv && mv.modelIsVisible ? 'visible' : 'hidden',
+        lastRenderer].join('|');
+    };
+
     function reportError(msg) {
-      const full = String(msg) + ' [' + webglInfo() + ']';
+      const full = String(msg) + ' [' + webglInfo() + '] [' + BUILD_TAG + ']';
       showStatus('3D error: ' + full);
       if (window.Android && Android.on3DError) {
         try { Android.on3DError(full); } catch (_) {}
@@ -143,6 +170,7 @@
         if (!gl) return 'no-webgl';
         const dbg = gl.getExtension('WEBGL_debug_renderer_info');
         const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+        lastRenderer = String(renderer).slice(0, 48);
         return 'webgl-ok:' + renderer;
       } catch (e) {
         return 'webgl-error';

@@ -1,15 +1,19 @@
 # Status Progres
 
-Pembaruan: 2026-11-28 (batch Moko-inspired)
+Pembaruan: 2026-12-01 (batch gesture + polish)
 
 ## Selesai
 
 - Fondasi proyek Android native Kotlin (minSdk 31, targetSdk 34).
 - UI utama: izin overlay, izin notifikasi (Android 13+), start/stop companion.
 - Overlay mengambang: karakter 3D via **WebView + model-viewer** (`assets/hikari.glb`, model Kay/Arknights Endfield CC BY 4.0 oleh Abcxyz51), drag/geser, simpan posisi, close, minimize/expand.
-- **Animasi:** auto-walk bolak-balik di layar, lompat dengan efek pseudo-3D (rotationX/Y, squash/stretch), bobbing jalan; model 3D auto-rotate.
+- **Animasi:** auto-walk bolak-balik di layar; efek pseudo-3D (rotationX/Y, squash/stretch) sekarang hanya dipakai fallback 2D. Model 3D memakai clip aslinya (57 animasi) tanpa transform container WebGL.
 - **Status karakter (inspirasi companion virtual):** Hunger, Fun, Energy, Mood, Affection; decay berkala; tersimpan di SharedPreferences.
-- **Interaksi:** Feed, Play, Rest, Chat, Jump, Walk toggle, tap karakter, komentar spontan berdasarkan status.
+- **Interaksi:** Feed, Play, Rest, Drink, Dance, Chat, Jump, Walk toggle, random activity, tap/double-tap/long-press/swipe pada karakter, komentar spontan berdasarkan status.
+- **Gestur sentuh:** tap = senang + haptic + suara halus + hati, double-tap = cheer, long-press = peluk, swipe = kaget; koordinat sentuh dikirim ke model-viewer supaya kamera sedikit menoleh ke arah jari.
+- **Pinch zoom:** resize karakter 0,6x–2,0x dengan dua jari; ukuran disimpan di SharedPreferences; tombol `↺ Reset ukuran` di HUD.
+- **Inertia:** karakter meluncur halus setelah drag dilepas, lalu berhenti di tepi layar.
+- **Debug panel:** long-press HUD untuk menampilkan build tag, status WebGL/model, aksi terakhir, ukuran, dan aktivitas saat ini.
 - **AI lokal state-aware:** `CompanionBrain` + `RuleBasedBrain` merespons berdasarkan status/riwayat; mudah diganti ke LLM.
 - Notifikasi foreground service dengan aksi hentikan.
 - GitHub Actions workflow untuk build APK.
@@ -24,11 +28,12 @@ Pembaruan: 2026-11-28 (batch Moko-inspired)
 - **Penyebab fallback 2D setelah optimasi pertama:** GLB memakai `EXT_meshopt_compression`, tetapi decoder meshopt tidak diaktifkan secara default di model-viewer 3.5 → model gagal load dan memicu `on3DError`. Kompresi meshopt sudah dihapus (penghematannya hanya ~0,3 MB); model sekarang memakai `EXT_texture_webp` + `KHR_mesh_quantization` yang didukung native.
 - WebView sekarang memakai `WebViewAssetLoader` dan memuat `https://appassets.androidplatform.net/assets/hikari3d.html`, sehingga `import('./model-viewer.min.js')` tidak lagi diblokir CORS `file://` dan tidak bergantung pada CDN.
 - Perbaikan orientasi: node root `Sketchfab_model` di GLB punya rotasi `-90° X`; viewer asli Kay menambahkan `model.rotation.x = +90°` agar tegak. model-viewer tidak melakukan itu, jadi karakter tampak meringkuk/menghadap atas. Rotasi root kini dibuat identity sehingga model berdiri tegak menghadap kamera (`camera-orbit 0deg 75deg`).
+- **Perbaikan glit saat disentuh:** penyebab utamanya adalah `cameraDistance` + `rotationX/Y` + `scaleY` yang diterapkan pada View yang memuat canvas WebGL, ditambah `restoreExpression()` yang dipanggil auto-walk tiap 45 ms. Sekarang container WebView tidak pernah di-transform/di-animasikan saat 3D aktif; ekspresi punya `expressionLockUntil` supaya tidak ditimpa loop.
+- Idle micro-motion tidak lagi menimpa clip 3D; `setExpression()` dipanggil lewat `restoreExpression()` yang menghormati lock. Haptic memakai `VibratorManager` (API 31+), suara memakai `ToneGenerator` pendek.
 
 ## Langkah berikutnya (opsional)
 
-- Ganti aset karakter dengan sprite/PNG ekspresif.
-- Animasi lebih halus (blink, bounce, transisi).
 - Riwayat chat dan quick reply.
-- Pengaturan ukuran/transparansi/interval.
+- Pengaturan transparansi/interval decay.
 - Integrasi AI API/LLM opsional.
+- Opsi suara on/off via HUD (sekarang selalu aktif tapi sangat pelan).

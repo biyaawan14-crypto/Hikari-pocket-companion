@@ -239,6 +239,19 @@
                 android:textColor="@color/white"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btnResetSize"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="@string/action_reset_size"
+            android:textColor="@color/white"
+            android:textSize="11sp" />
     </LinearLayout>
 
 </LinearLayout>

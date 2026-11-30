@@ -2,13 +2,22 @@ package com.hikari.pocketcompanion.service
 
 import android.annotation.SuppressLint
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
 import android.os.IBinder
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -32,6 +41,7 @@ import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import java.util.Calendar
+import java.util.Locale
 import com.hikari.pocketcompanion.util.NotificationHelper
 import com.hikari.pocketcompanion.util.OverlayPrefs
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -91,6 +102,85 @@ class OverlayService : Service() {
     private var isJumping = false
     private var currentExpression = ""
     private var use3DFallback = false
+
+    private var characterScale = 1f
+    private var scaleStart = 1f
+    private var isPinching = false
+    private var wasDragged = false
+    private var suppressGestureUntil = 0L
+    private var tapCooldownUntil = 0L
+    private var expressionLockUntil = 0L
+    private var expressionJob: Job? = null
+    private var debugVisible = false
+    private var debugJob: Job? = null
+    private var flingJob: Job? = null
+    private lateinit var gestureDetector: GestureDetector
+    private lateinit var scaleDetector: ScaleGestureDetector
+
+    override fun onCreate() {
+        super.onCreate()
+        characterScale = OverlayPrefs.getCharacterScale(this)
+        debugVisible = OverlayPrefs.isDebugVisible(this)
+
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!wasDragged && System.currentTimeMillis() >= suppressGestureUntil) handleCharacterTap(e)
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!wasDragged && System.currentTimeMillis() >= suppressGestureUntil) handleCharacterDoubleTap(e)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                if (!wasDragged && System.currentTimeMillis() >= suppressGestureUntil) handleCharacterLongPress(e)
+            }
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (System.currentTimeMillis() < suppressGestureUntil) return true
+                if (wasDragged) {
+                    startInertia(velocityX, velocityY)
+                } else if (abs(velocityX) > abs(velocityY) && abs(velocityX) > 500f) {
+                    handleCharacterSwipe(e2)
+                }
+                return true
+            }
+        })
+
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                isPinching = true
+                wasDragged = true
+                suppressGestureUntil = Long.MAX_VALUE
+                scaleStart = characterScale
+                flingJob?.cancel()
+                autoWalkPausedUntil = Long.MAX_VALUE
+                characterView?.findViewById<TextView>(R.id.characterHearts)?.visibility = View.GONE
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                characterScale = (scaleStart * detector.scaleFactor).coerceIn(0.6f, 2.0f)
+                applyCharacterScale(characterScale)
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                isPinching = false
+                suppressGestureUntil = System.currentTimeMillis() + 350L
+                autoWalkPausedUntil = System.currentTimeMillis() + 1200L
+                OverlayPrefs.setCharacterScale(this@OverlayService, characterScale)
+            }
+        })
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -156,20 +246,27 @@ class OverlayService : Service() {
             y = dp(12)
         }
 
-        bindCharacterActions(charView)
         bindHudActions(hud)
         setupCharacterWebView(charView.findViewById(R.id.characterWebView))
-        attachDrag(charView.findViewById(R.id.characterTouch), charView, charParams)
+        attachCharacterGestures(charView.findViewById(R.id.characterTouch), charView, charParams)
+        charView.findViewById<View>(R.id.characterBubble)?.let { attachDrag(it, charView, charParams) }
 
         characterView = charView
         characterParams = charParams
         hudView = hud
+        applyCharacterScale(characterScale)
+        applyDebugVisibility()
+        hud.setOnLongClickListener {
+            toggleDebugPanel()
+            true
+        }
         windowManager?.addView(charView, charParams)
         windowManager?.addView(hud, hudParams)
 
         updateUi()
         applyHudExpanded(!OverlayPrefs.isMinimized(this))
         startTickLoop()
+        startDebugLoop()
         startAutoWalk()
         startBlinkLoop()
         startActivityLoop()
@@ -256,15 +353,6 @@ class OverlayService : Service() {
         }
     }
 
-    private fun bindCharacterActions(view: View) {
-        view.findViewById<View>(R.id.characterTouch).setOnClickListener {
-            bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
-            showTemporaryExpression("happy", 1200L)
-            playJumpAnimation(characterContainer() ?: it)
-            showBubble(pickTapLine())
-        }
-    }
-
     private fun bindHudActions(view: View) {
         val toggle = view.findViewById<View>(R.id.hudToggle)
         val close = view.findViewById<View>(R.id.btnCloseOverlay)
@@ -277,6 +365,7 @@ class OverlayService : Service() {
         val drink = view.findViewById<Button>(R.id.btnDrink)
         val dance = view.findViewById<Button>(R.id.btnDance)
         val shuffle = view.findViewById<Button>(R.id.btnRandom)
+        val resetSize = view.findViewById<Button>(R.id.btnResetSize)
 
         toggle.setOnClickListener {
             applyHudExpanded(view.findViewById<View>(R.id.hudPanel).visibility != View.VISIBLE)
@@ -312,6 +401,252 @@ class OverlayService : Service() {
         shuffle.setOnClickListener {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             enterActivity(activityBrain.choose(stats, currentActivity, hour), manual = true)
+        }
+
+        resetSize.setOnClickListener {
+            characterScale = 1f
+            applyCharacterScale(characterScale)
+            OverlayPrefs.setCharacterScale(this@OverlayService, characterScale)
+            showBubble("Ukuran dikembalikan~")
+            vibrate(30L)
+        }
+    }
+
+    private fun attachCharacterGestures(
+        target: View,
+        root: View,
+        params: WindowManager.LayoutParams
+    ) {
+        var initialX = 0
+        var initialY = 0
+        var touchX = 0f
+        var touchY = 0f
+
+        target.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+
+            // Pinch dan jeda setelah pinch tidak boleh jadi tap/drag.
+            if (isPinching || event.pointerCount > 1 ||
+                System.currentTimeMillis() < suppressGestureUntil
+            ) {
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) {
+                    isDragging = false
+                }
+                return@setOnTouchListener true
+            }
+
+            gestureDetector.onTouchEvent(event)
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                    wasDragged = false
+                    isDragging = true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) wasDragged = true
+                    if (wasDragged) {
+                        val maxX = (resources.displayMetrics.widthPixels - root.width.coerceAtLeast(1)).coerceAtLeast(0)
+                        val maxY = (resources.displayMetrics.heightPixels - root.height.coerceAtLeast(1)).coerceAtLeast(0)
+                        params.x = (initialX + dx).coerceIn(0, maxX)
+                        params.y = (initialY + dy).coerceIn(0, maxY)
+                        try { windowManager?.updateViewLayout(root, params) } catch (_: Exception) {}
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                    autoWalkPausedUntil = System.currentTimeMillis() + 1_500L
+                    if (wasDragged) {
+                        OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun handleCharacterTap(e: MotionEvent) {
+        val now = System.currentTimeMillis()
+        if (now < tapCooldownUntil) return
+        tapCooldownUntil = now + 350L
+        bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
+        sendTouchToModel("tap", e)
+        showHearts("♥")
+        if (use3DFallback) characterContainer()?.let { playJumpAnimation(it) }
+        showBubble(pickTapLine())
+        vibrate(25L)
+        playTone()
+    }
+
+    private fun handleCharacterDoubleTap(e: MotionEvent) {
+        bumpInteraction(funDelta = 8, affectionDelta = 3, moodDelta = 6)
+        sendTouchToModel("double", e)
+        showHearts("♥♥")
+        if (use3DFallback) characterContainer()?.let { playJumpAnimation(it) }
+        showBubble(pick("Wah, semangat banget~!", "Hihi, dipeluk terus~ 💕"))
+        vibrate(45L)
+        playTone()
+    }
+
+    private fun handleCharacterLongPress(e: MotionEvent) {
+        bumpInteraction(affectionDelta = 6, moodDelta = 4)
+        sendTouchToModel("long", e)
+        showHearts("♥♥♥")
+        showBubble(pick("Pelukan hangat... ♥", "Aku senang banget kamu di sini~"))
+        vibrate(80L)
+    }
+
+    private fun handleCharacterSwipe(e: MotionEvent) {
+        bumpInteraction(funDelta = 5, moodDelta = 3)
+        sendTouchToModel("swipe", e)
+        showHearts("✨")
+        showBubble(pick("Wih, kena angin~", "Halo! Aku kaget tadi 😆"))
+        vibrate(30L)
+    }
+
+    private fun sendTouchToModel(type: String, e: MotionEvent) {
+        val fallbackAction = when (type) {
+            "double" -> "play"
+            "long" -> "happy"
+            "swipe" -> "jump"
+            else -> "happy"
+        }
+        if (use3DFallback) {
+            setExpression(fallbackAction)
+            return
+        }
+        val bounds = characterTouch()
+        val w = bounds?.width?.takeIf { it > 0 } ?: 1
+        val h = bounds?.height?.takeIf { it > 0 } ?: 1
+        val nx = (e.x / w).coerceIn(0f, 1f)
+        val ny = (e.y / h).coerceIn(0f, 1f)
+        val safeType = type.replace("\\", "\\\\").replace("'", "\\'")
+        val webView = characterWebView() ?: return
+        webView.post {
+            webView.evaluateJavascript("window.onTouch('$safeType', $nx, $ny)", null)
+        }
+    }
+
+    private fun showHearts(text: String) {
+        val hearts = characterView?.findViewById<TextView>(R.id.characterHearts) ?: return
+        hearts.text = text
+        hearts.animate().cancel()
+        hearts.alpha = 1f
+        hearts.translationY = 0f
+        hearts.visibility = View.VISIBLE
+        hearts.animate()
+            .translationY(-46f)
+            .alpha(0f)
+            .setDuration(900L)
+            .withEndAction {
+                hearts.visibility = View.GONE
+                hearts.alpha = 1f
+                hearts.translationY = 0f
+            }
+            .start()
+    }
+
+    private fun vibrate(durationMs: Long) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.let {
+                if (it.hasVibrator()) {
+                    it.vibrate(
+                        VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun playTone() {
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 30)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+            serviceScope.launch {
+                try { delay(140L) } finally { tone.release() }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun startInertia(velocityX: Float, velocityY: Float) {
+        val params = characterParams ?: return
+        val view = characterView ?: return
+        flingJob?.cancel()
+        autoWalkPausedUntil = System.currentTimeMillis() + 1_800L
+        var vx = velocityX / 1000f
+        var vy = velocityY / 1000f
+        flingJob = serviceScope.launch {
+            while (isActive && (abs(vx) > 0.15f || abs(vy) > 0.15f)) {
+                delay(16L)
+                val maxX = (resources.displayMetrics.widthPixels - view.width.coerceAtLeast(1)).coerceAtLeast(0)
+                val maxY = (resources.displayMetrics.heightPixels - view.height.coerceAtLeast(1)).coerceAtLeast(0)
+                params.x = (params.x + (vx * 16f).toInt()).coerceIn(0, maxX)
+                params.y = (params.y + (vy * 16f).toInt()).coerceIn(0, maxY)
+                try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+                vx *= 0.92f
+                vy *= 0.92f
+            }
+            OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+        }
+    }
+
+    private fun applyCharacterScale(scale: Float) {
+        characterScale = scale.coerceIn(0.6f, 2.0f)
+        val params = characterParams ?: return
+        val view = characterView ?: return
+        params.width = dp((140f * characterScale).roundToInt())
+        params.height = dp((180f * characterScale).roundToInt())
+        val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
+        val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+        params.x = params.x.coerceIn(0, maxX)
+        params.y = params.y.coerceIn(0, maxY)
+        try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+    }
+
+    private fun toggleDebugPanel() {
+        debugVisible = !debugVisible
+        OverlayPrefs.setDebugVisible(this, debugVisible)
+        applyDebugVisibility()
+        showBubble(if (debugVisible) "Debug panel aktif" else "Debug panel mati")
+        vibrate(20L)
+    }
+
+    private fun applyDebugVisibility() {
+        characterView?.findViewById<TextView>(R.id.characterDebug)?.visibility =
+            if (debugVisible) View.VISIBLE else View.GONE
+    }
+
+    private fun startDebugLoop() {
+        debugJob?.cancel()
+        debugJob = serviceScope.launch {
+            while (isActive) {
+                delay(700L)
+                if (!debugVisible) continue
+                val label = characterView?.findViewById<TextView>(R.id.characterDebug) ?: continue
+                val webView = characterWebView() ?: continue
+                webView.evaluateJavascript(
+                    "window.getDiagnostics ? window.getDiagnostics() : 'no-diagnostic'"
+                ) { raw ->
+                    val diag = raw?.trim('"')?.replace("\\", "") ?: "-"
+                    val size = String.format(Locale.US, "%.2f", characterScale)
+                    label.text = "$diag | size=${size}x | act=${currentActivity.name}"
+                }
+            }
         }
     }
 
@@ -394,11 +729,10 @@ class OverlayService : Service() {
                 }
                 params.x = nextX
 
-                if (!isJumping) {
+                if (!isJumping && use3DFallback) {
                     character.scaleX = walkDirection.toFloat()
                     character.translationY = sin(step * 0.35).toFloat() * 4f
                     character.rotation = sin(step * 0.18).toFloat() * 1.5f
-                    restoreExpression()
                 }
 
                 try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
@@ -416,14 +750,17 @@ class OverlayService : Service() {
         walkJob?.cancel()
         walkJob = null
         hudView?.findViewById<Button>(R.id.btnWalk)?.text = "🚶"
-        characterContainer()?.let { character ->
-            character.animate().cancel()
-            character.translationY = 0f
-            character.rotationY = 0f
-            character.rotationX = 0f
-            character.rotation = 0f
-            character.scaleX = 1f
-            character.scaleY = 1f
+        if (use3DFallback) {
+            characterContainer()?.let { character ->
+                character.animate().cancel()
+                character.translationY = 0f
+                character.rotationY = 0f
+                character.rotationX = 0f
+                character.rotation = 0f
+                character.scaleX = 1f
+                character.scaleY = 1f
+                character.cameraDistance = 12f * resources.displayMetrics.density
+            }
         }
         restoreExpression()
     }
@@ -525,7 +862,8 @@ class OverlayService : Service() {
         HikariActivity.JUMP -> "jump"
     }
 
-    private fun restoreExpression() {
+    private fun restoreExpression(force: Boolean = false) {
+        if (!force && System.currentTimeMillis() < expressionLockUntil) return
         setExpression(visualFor(currentActivity))
     }
 
@@ -546,6 +884,7 @@ class OverlayService : Service() {
     }
 
     private fun enterActivity(activity: HikariActivity, manual: Boolean) {
+        expressionLockUntil = 0L
         currentActivity = activity
         activityEndsAt = System.currentTimeMillis() + activity.durationMs
         activityFrame = 0
@@ -562,9 +901,11 @@ class OverlayService : Service() {
     private fun advanceActivityFrame() {
         if (isJumping || isDragging || currentActivity == HikariActivity.WALK) return
         activityFrame++
-        val character = characterContainer() ?: return
-        setExpression(visualFor(currentActivity))
+        restoreExpression()
 
+        // 3D sudah punya animasi sendiri: jangan sentuh transform container WebGL.
+        if (!use3DFallback) return
+        val character = characterContainer() ?: return
         val (bob, tilt) = when (currentActivity) {
             HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ -> 0f to 0f
             HikariActivity.DANCE -> 3f to sin(activityFrame * 0.3).toFloat() * 8f
@@ -634,10 +975,13 @@ class OverlayService : Service() {
     }
 
     private fun showTemporaryExpression(action: String, durationMs: Long) {
+        expressionJob?.cancel()
+        expressionLockUntil = System.currentTimeMillis() + durationMs
         setExpression(action)
-        serviceScope.launch {
+        expressionJob = serviceScope.launch {
             delay(durationMs)
-            restoreExpression()
+            expressionLockUntil = 0L
+            restoreExpression(force = true)
         }
     }
 
@@ -660,10 +1004,13 @@ class OverlayService : Service() {
     }
 
     private fun playJumpAnimation(target: View) {
+        // Animasi View hanya dipakai fallback 2D. WebGL tidak boleh di-transform (glit).
+        if (!use3DFallback) return
         target.animate().cancel()
         isJumping = true
         val baseScaleX = if (walkDirection < 0) -1f else 1f
-        target.cameraDistance = 16f * resources.displayMetrics.density
+        val baseCameraDistance = 12f * resources.displayMetrics.density
+        target.cameraDistance = baseCameraDistance * 1.15f
         target.animate().scaleX(baseScaleX * 1.12f).scaleY(0.88f).rotationX(8f).setDuration(90).withEndAction {
             target.animate()
                 .translationY(-90f)
@@ -681,7 +1028,10 @@ class OverlayService : Service() {
                                 .scaleX(baseScaleX).scaleY(1f)
                                 .rotationX(0f).rotationY(0f).rotation(0f)
                                 .setDuration(120)
-                                .withEndAction { isJumping = false }
+                                .withEndAction {
+                                    target.cameraDistance = baseCameraDistance
+                                    isJumping = false
+                                }
                                 .start()
                         }.start()
                 }.start()
@@ -736,6 +1086,9 @@ class OverlayService : Service() {
         blinkJob?.cancel(); blinkJob = null
         bubbleJob?.cancel(); bubbleJob = null
         activityJob?.cancel(); activityJob = null
+        debugJob?.cancel(); debugJob = null
+        flingJob?.cancel(); flingJob = null
+        expressionJob?.cancel(); expressionJob = null
         stopAutoWalk()
         characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         hudView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }

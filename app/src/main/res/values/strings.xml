@@ -18,4 +18,5 @@
     <string name="action_drink">🥤</string>
     <string name="action_dance">💃</string>
     <string name="action_random">🎲 Acak</string>
+    <string name="action_reset_size">↺ Reset ukuran</string>
 </resources>

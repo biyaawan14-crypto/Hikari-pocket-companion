@@ -16,6 +16,8 @@ object OverlayPrefs {
     private const val KEY_AFFECTION = "stat_affection"
     private const val KEY_LAST_DECAY = "last_decay"
     private const val KEY_LAST_INTERACTION = "last_interaction"
+    private const val KEY_CHARACTER_SCALE = "character_scale"
+    private const val KEY_DEBUG_VISIBLE = "debug_visible"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -69,4 +71,18 @@ object OverlayPrefs {
     }
 
     fun getLastInteraction(context: Context): Long = prefs(context).getLong(KEY_LAST_INTERACTION, 0L)
+
+    fun setCharacterScale(context: Context, scale: Float) {
+        prefs(context).edit().putFloat(KEY_CHARACTER_SCALE, scale.coerceIn(0.6f, 2.0f)).apply()
+    }
+
+    fun getCharacterScale(context: Context): Float =
+        prefs(context).getFloat(KEY_CHARACTER_SCALE, 1.0f).coerceIn(0.6f, 2.0f)
+
+    fun setDebugVisible(context: Context, visible: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DEBUG_VISIBLE, visible).apply()
+    }
+
+    fun isDebugVisible(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DEBUG_VISIBLE, false)
 }

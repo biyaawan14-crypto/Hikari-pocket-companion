@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Opsional: akses internet jika AI memakai API online -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Feedback getar saat karakter disentuh -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:hardwareAccelerated="true"

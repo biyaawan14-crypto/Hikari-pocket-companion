@@ -24,8 +24,9 @@
 
     <FrameLayout
         android:id="@+id/characterContainer"
-        android:layout_width="140dp"
-        android:layout_height="180dp"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="@android:color/transparent">
 
         <ImageView
@@ -46,7 +47,24 @@
             android:background="@android:color/transparent"
             android:scrollbars="none" />
 
-        <!-- Transparent touch layer so overlay drag/tap works over WebView -->
+        <TextView
+            android:id="@+id/characterHearts"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="2dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:shadowColor="#FF000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="2"
+            android:text="♥"
+            android:textColor="#FFFF6FA8"
+            android:textSize="24sp"
+            android:visibility="gone" />
+
+        <!-- Transparent touch layer so overlay drag/tap/pinch works over WebView -->
         <View
             android:id="@+id/characterTouch"
             android:layout_width="match_parent"
@@ -56,5 +74,19 @@
             android:contentDescription="@string/hikari_character"
             android:focusable="false" />
     </FrameLayout>
+
+    <TextView
+        android:id="@+id/characterDebug"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:background="#AA000000"
+        android:clickable="false"
+        android:focusable="false"
+        android:maxWidth="220dp"
+        android:padding="4dp"
+        android:textColor="#FF8CE8FF"
+        android:textSize="9sp"
+        android:visibility="gone" />
 
 </LinearLayout>

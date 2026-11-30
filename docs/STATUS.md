@@ -20,6 +20,7 @@ Pembaruan: 2026-11-28 (batch Moko-inspired)
 - Karakter 3D sekarang memakai GLB `Kay_Mobile` (57 animasi); aksi overlay dipetakan ke clip animasi model-viewer.
 - AI masih rule-based lokal; belum ada kamera/food recognition seperti Moko asli.
 - Fitur ini terinspirasi dari konsep companion virtual, bukan salinan aset/kode Moko AI.
+- Perbaikan stabilitas 3D di HP: aset `hikari.glb` dioptimalkan 37,6 MB → 18,4 MB (WebP 512px + meshopt, 57 animasi tetap utuh), hardware acceleration diexplicitkan di manifest, `setLayerType(HARDWARE)` pada WebView dihapus, ada pengecekan WebGL lebih awal + retry sekali saat `webglcontextlost`, timeout loading diperpanjang ke 45 detik.
 
 ## Langkah berikutnya (opsional)
 

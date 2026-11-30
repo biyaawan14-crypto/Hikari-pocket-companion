@@ -184,7 +184,6 @@ class OverlayService : Service() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupCharacterWebView(webView: WebView) {
         webView.setBackgroundColor(Color.TRANSPARENT)
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.allowFileAccess = true

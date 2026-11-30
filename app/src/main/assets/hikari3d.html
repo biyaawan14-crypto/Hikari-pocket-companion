@@ -120,8 +120,18 @@
     }
 
     mv.addEventListener('load', () => { hideStatus(); window.setAction('idle'); });
+    let retriedContextLoss = false;
     mv.addEventListener('error', (e) => {
-      const detail = e && e.detail ? (e.detail.sourceError?.message || e.detail.type || 'error') : 'error';
+      const type = e && e.detail ? e.detail.type : '';
+      const detail = e && e.detail ? (e.detail.sourceError?.message || type || 'error') : 'error';
+      if (type === 'webglcontextlost' && !retriedContextLoss) {
+        retriedContextLoss = true;
+        showStatus('WebGL context lost, mencoba ulang...');
+        const src = mv.getAttribute('src');
+        mv.removeAttribute('src');
+        setTimeout(() => mv.setAttribute('src', src), 800);
+        return;
+      }
       reportError(detail);
     });
 
@@ -138,15 +148,22 @@
       }
     }
 
-    showStatus('Loading 3D...');
-    loadModelViewer().then(() => {
-      if (!customElements.get('model-viewer')) reportError('model-viewer unavailable (' + webglInfo() + ')');
-    }).catch((e) => reportError('model-viewer load failed (' + webglInfo() + ')'));
+    const glInfo = webglInfo();
+    if (glInfo === 'no-webgl' || glInfo === 'webgl-error') {
+      reportError('WebGL tidak tersedia di WebView (' + glInfo + ')');
+    } else {
+      showStatus('Loading 3D...');
+      loadModelViewer().then(() => {
+        if (!customElements.get('model-viewer')) {
+          reportError('model-viewer unavailable (' + glInfo + ')');
+        }
+      }).catch((e) => reportError('model-viewer load failed (' + glInfo + ')'));
 
-    // If WebGL/model fails silently, fallback after timeout
-    setTimeout(() => {
-      if (!mv.loaded) reportError('timeout (' + webglInfo() + ')');
-    }, 20000);
+      // Beri waktu lebih lama untuk model ~18 MB di HP menengah.
+      setTimeout(() => {
+        if (!mv.loaded) reportError('timeout (' + glInfo + ')');
+      }, 45000);
+    }
   </script>
 </body>
 </html>

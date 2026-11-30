@@ -11,10 +11,12 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.hikari.pocketcompanion.R
@@ -85,6 +87,7 @@ class OverlayService : Service() {
     private var isDragging = false
     private var isJumping = false
     private var currentExpression = ""
+    private var use3DFallback = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -197,6 +200,7 @@ class OverlayService : Service() {
         webView.isClickable = false
         webView.isFocusable = false
         webView.isLongClickable = false
+        webView.addJavascriptInterface(CharacterBridge(), "Android")
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 view.setBackgroundColor(Color.TRANSPARENT)
@@ -207,9 +211,30 @@ class OverlayService : Service() {
     }
 
     private fun sendToCharacter(fn: String, arg: String) {
+        if (use3DFallback) return
         val webView = characterWebView() ?: return
         val safeArg = arg.replace("\\", "\\\\").replace("'", "\\'")
         webView.post { webView.evaluateJavascript("$fn('$safeArg')", null) }
+    }
+
+    private fun show3DFallback(reason: String) {
+        if (use3DFallback) return
+        use3DFallback = true
+        android.util.Log.w("HikariOverlay", "3D fallback: $reason")
+        serviceScope.launch {
+            characterWebView()?.visibility = View.GONE
+            characterView?.findViewById<ImageView>(R.id.characterFallback)?.apply {
+                setImageResource(R.drawable.hikari_idle)
+                visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private inner class CharacterBridge {
+        @JavascriptInterface
+        fun on3DError(msg: String) {
+            show3DFallback(msg)
+        }
     }
 
     private fun bindCharacterActions(view: View) {
@@ -553,9 +578,33 @@ class OverlayService : Service() {
 
     private fun pick(vararg lines: String): String = lines[random.nextInt(lines.size)]
 
+    private fun fallbackDrawableFor(action: String): Int = when (action) {
+        "walk" -> R.drawable.hikari_walk1
+        "eat" -> R.drawable.hikari_eat
+        "drink" -> R.drawable.hikari_drink
+        "sleep", "sleepy" -> R.drawable.hikari_sleep
+        "play", "happy" -> R.drawable.hikari_happy
+        "dance" -> R.drawable.hikari_dance
+        "read" -> R.drawable.hikari_read
+        "sit" -> R.drawable.hikari_sit
+        "wave" -> R.drawable.hikari_wave
+        "clean" -> R.drawable.hikari_clean
+        "exercise" -> R.drawable.hikari_exercise
+        "think" -> R.drawable.hikari_think
+        "talk" -> R.drawable.hikari_talk
+        "jump" -> R.drawable.hikari_jump
+        "hungry" -> R.drawable.hikari_hungry
+        else -> R.drawable.hikari_idle
+    }
+
     private fun setExpression(action: String) {
         if (currentExpression == action) return
         currentExpression = action
+        if (use3DFallback) {
+            characterView?.findViewById<ImageView>(R.id.characterFallback)
+                ?.setImageResource(fallbackDrawableFor(action))
+            return
+        }
         sendToCharacter("setAction", action)
     }
 

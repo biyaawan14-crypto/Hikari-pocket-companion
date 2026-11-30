@@ -111,16 +111,28 @@
       window.setAction(map[mood] || 'idle');
     };
 
+    function reportError(msg) {
+      showStatus('3D error: ' + msg);
+      if (window.Android && Android.on3DError) {
+        try { Android.on3DError(String(msg)); } catch (_) {}
+      }
+    }
+
     mv.addEventListener('load', () => { hideStatus(); window.setAction('idle'); });
     mv.addEventListener('error', (e) => {
       const detail = e && e.detail ? (e.detail.sourceError?.message || e.detail.type || 'error') : 'error';
-      showStatus('3D error: ' + detail);
+      reportError(detail);
     });
 
     showStatus('Loading 3D...');
     loadModelViewer().then(() => {
-      if (!customElements.get('model-viewer')) showStatus('model-viewer unavailable');
-    }).catch((e) => showStatus('model-viewer load failed'));
+      if (!customElements.get('model-viewer')) reportError('model-viewer unavailable');
+    }).catch((e) => reportError('model-viewer load failed'));
+
+    // If WebGL/model fails silently, fallback after timeout
+    setTimeout(() => {
+      if (!mv.loaded) reportError('timeout');
+    }, 20000);
   </script>
 </body>
 </html>

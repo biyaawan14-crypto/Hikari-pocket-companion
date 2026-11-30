@@ -50,7 +50,7 @@ class FoodRecognizer {
         }
     }
 
-    private fun recognizeExternal(
+    private suspend fun recognizeExternal(
         bitmap: Bitmap,
         endpoint: String,
         apiKey: String

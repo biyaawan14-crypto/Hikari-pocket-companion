@@ -168,7 +168,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Perintah seperti makan, minum, tidur, atau main tetap diproses di perangkat. AI eksternal hanya menerima teks obrolan setelah kamu menyetujui."
+            android:text="Perintah seperti makan, minum, tidur, atau main tetap diproses di perangkat. AI eksternal hanya menerima teks obrolan; endpoint lokal 127.0.0.1:8080 aktif secara default."
             android:textColor="#B3FFFFFF"
             android:textSize="11sp" />
 

@@ -154,18 +154,21 @@ object OverlayPrefs {
     // ---- Hybrid AI Brain ----
 
     /**
-     * Default mati. Perintah lokal tetap jalan; hanya obrolan bebas yang boleh
-     * dikirim setelah pengguna menyetujui dialog di panel pengaturan.
+     * Default aktif untuk server LLM lokal di perangkat (llama-server Termux).
+     * Perintah lokal tetap jalan; hanya obrolan bebas yang dikirim ke endpoint.
      */
     fun isExternalAiEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_EXTERNAL_AI_ENABLED, false)
+        prefs(context).getBoolean(KEY_EXTERNAL_AI_ENABLED, true)
 
     fun setExternalAiEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_EXTERNAL_AI_ENABLED, enabled).apply()
     }
 
     fun getAiEndpoint(context: Context): String =
-        prefs(context).getString(KEY_AI_ENDPOINT, "").orEmpty().trim()
+        prefs(context)
+            .getString(KEY_AI_ENDPOINT, "http://127.0.0.1:8080/v1/chat/completions")
+            .orEmpty()
+            .trim()
 
     fun setAiEndpoint(context: Context, endpoint: String) {
         prefs(context).edit().putString(KEY_AI_ENDPOINT, endpoint.trim()).apply()

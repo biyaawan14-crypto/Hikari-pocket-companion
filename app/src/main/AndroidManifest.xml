@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Voice Companion: izin diminta saat tombol mendengarkan ditekan -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Screen Awareness: izinUsage Access dipilih pengguna lewat Pengaturan -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- Android 14+: wajib untuk foreground service yang memakai MediaProjection -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
@@ -69,6 +73,11 @@
             android:exported="false"
             android:label="@string/voice_title"
             android:theme="@style/Theme.HikariPocketCompanion" />
+        <activity
+            android:name=".ui.ScreenAwarenessActivity"
+            android:exported="false"
+            android:label="@string/screen_title"
+            android:theme="@style/Theme.HikariPocketCompanion" />
 
         <!-- Foto kamera disimpan di cache aplikasi dan dibagikan lewat FileProvider -->
         <provider
@@ -90,6 +99,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="floating_companion_overlay" />
         </service>
+
+        <!-- MediaProjection hanya aktif setelah persetujuan eksplisit pengguna -->
+        <service
+            android:name=".service.ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
     </application>
 

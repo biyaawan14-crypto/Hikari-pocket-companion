@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -33,6 +34,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.ActivityBrain
+import com.hikari.pocketcompanion.data.ForegroundAppDetector
 import com.hikari.pocketcompanion.data.RuleBasedBrain
 import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
@@ -41,6 +43,7 @@ import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.ui.FoodActivity
+import com.hikari.pocketcompanion.ui.ScreenAwarenessActivity
 import com.hikari.pocketcompanion.ui.VoiceActivity
 import com.hikari.pocketcompanion.engine.BehaviorScheduler
 import com.hikari.pocketcompanion.engine.EmotionEngine
@@ -48,6 +51,9 @@ import com.hikari.pocketcompanion.engine.NeedsSystem
 import com.hikari.pocketcompanion.model.FoodCategory
 import com.hikari.pocketcompanion.model.FoodRecognitionResult
 import com.hikari.pocketcompanion.model.RecognitionStatus
+import com.hikari.pocketcompanion.model.ScreenReaction
+import com.hikari.pocketcompanion.model.VisualLabel
+import com.hikari.pocketcompanion.engine.ScreenCommentEngine
 import java.util.Calendar
 import java.util.Locale
 import com.hikari.pocketcompanion.util.NotificationHelper
@@ -89,6 +95,15 @@ class OverlayService : Service() {
         const val EXTRA_VOICE_TEXT = "extra_voice_text"
         const val EXTRA_VOICE_EXPRESSION = "extra_voice_expression"
 
+        // Screen Awareness System
+        const val ACTION_SCREEN_VISUAL = "com.hikari.pocketcompanion.action.SCREEN_VISUAL"
+        const val EXTRA_SCREEN_LABELS = "extra_screen_labels"
+        const val EXTRA_SCREEN_PACKAGE = "extra_screen_package"
+
+        private const val SCREEN_POLL_MS = 10_000L
+        private const val SCREEN_COMMENT_GAP_MS = 30_000L
+        private const val USER_TALK_QUIET_MS = 20_000L
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -98,6 +113,8 @@ class OverlayService : Service() {
     private val brain = RuleBasedBrain()
     private val activityBrain = ActivityBrain()
     private val behaviorScheduler = BehaviorScheduler()
+    private val screenDetector by lazy { ForegroundAppDetector(applicationContext) }
+    private val screenCommentEngine = ScreenCommentEngine()
     private val history = mutableListOf<CompanionMessage>()
     private val random = Random.Default
 
@@ -112,6 +129,7 @@ class OverlayService : Service() {
     private var blinkJob: Job? = null
     private var bubbleJob: Job? = null
     private var activityJob: Job? = null
+    private var screenJob: Job? = null
 
     private var currentActivity = HikariActivity.IDLE
     private var activityEndsAt = 0L
@@ -120,6 +138,7 @@ class OverlayService : Service() {
     // Autonomous Daily Life System
     private var lastBubbleAt = 0L
     private var lastUserTalkAt = 0L
+    private var lastScreenPackage = ""
     private var debugCause = "-"
     private var debugResult = "-"
 
@@ -238,6 +257,7 @@ class OverlayService : Service() {
                 val expression = intent.getStringExtra(EXTRA_VOICE_EXPRESSION).orEmpty()
                 handleVoiceReply(text, expression)
             }
+            ACTION_SCREEN_VISUAL -> handleScreenVisual(intent)
             else -> startOverlay()
         }
         return START_STICKY
@@ -313,6 +333,7 @@ class OverlayService : Service() {
         startAutoWalk()
         startBlinkLoop()
         startActivityLoop()
+        startScreenAwarenessLoop()
         checkMorningWakeUp()
     }
 
@@ -443,6 +464,14 @@ class OverlayService : Service() {
         val voice = view.findViewById<Button>(R.id.btnVoice)
         voice.setOnClickListener {
             val i = Intent(this, VoiceActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(i)
+        }
+
+        val screenAwareness = view.findViewById<Button>(R.id.btnScreenAwareness)
+        screenAwareness.setOnClickListener {
+            val i = Intent(this, ScreenAwarenessActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(i)
@@ -786,6 +815,93 @@ class OverlayService : Service() {
         debugResult = "ekspresi=$action, bubble=9s"
         saveStats()
         updateUi()
+    }
+
+    /**
+     * Kesadaran konteks ringan: cek aplikasi depan tiap 10 detik hanya saat layar menyala.
+     * Tidak ada pengambilan gambar di sini — hanya packageName + label aplikasi.
+     */
+    private fun startScreenAwarenessLoop() {
+        screenJob?.cancel()
+        screenJob = serviceScope.launch {
+            while (isActive) {
+                delay(SCREEN_POLL_MS)
+                if (characterView == null) continue
+                if (!OverlayPrefs.isScreenAwarenessEnabled(this@OverlayService)) continue
+
+                val power = getSystemService(PowerManager::class.java)
+                if (power?.isInteractive != true) continue
+
+                val now = System.currentTimeMillis()
+                if (currentActivity == HikariActivity.TALK ||
+                    now - lastUserTalkAt < USER_TALK_QUIET_MS
+                ) continue
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                if (behaviorScheduler.phase(hour) == BehaviorScheduler.TimePhase.NIGHT) continue
+
+                val app = screenDetector.currentApp(now) ?: continue
+                if (app.packageName == lastScreenPackage) continue
+                lastScreenPackage = app.packageName
+
+                val allowed = OverlayPrefs.getAllowedApps(this@OverlayService)
+                val isAllowed = allowed.any { pkg ->
+                    app.packageName == pkg || app.packageName.startsWith("$pkg.")
+                }
+                if (!isAllowed) continue
+                if (!screenCommentEngine.canReact("app:${app.packageName}", now, SCREEN_COMMENT_GAP_MS)) continue
+
+                val reaction = screenCommentEngine.commentForApp(app, now) ?: continue
+                applyScreenReaction(reaction)
+            }
+        }
+    }
+
+    /** Hasil analisis visual dari ScreenCaptureService (frame sudah dibuang di sana). */
+    private fun handleScreenVisual(intent: Intent) {
+        if (characterView == null) return
+        if (!OverlayPrefs.isScreenAwarenessEnabled(this) ||
+            !OverlayPrefs.isScreenVisualEnabled(this) ||
+            OverlayPrefs.isScreenCapturePaused(this)
+        ) return
+
+        val packageName = intent.getStringExtra(EXTRA_SCREEN_PACKAGE).orEmpty()
+        if (packageName.isBlank() || screenDetector.isSensitive(packageName)) return
+
+        val labels = intent.getStringArrayExtra(EXTRA_SCREEN_LABELS).orEmpty().mapNotNull { raw ->
+            val parts = raw.split('|', limit = 2)
+            val name = parts.firstOrNull().orEmpty().trim()
+            val confidence = parts.getOrNull(1)?.toFloatOrNull() ?: 0f
+            name.takeIf { it.isNotBlank() }?.let { VisualLabel(it, confidence) }
+        }
+        if (labels.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        if (currentActivity == HikariActivity.TALK || now - lastUserTalkAt < USER_TALK_QUIET_MS) return
+        if (!screenCommentEngine.canReact("visual", now, SCREEN_COMMENT_GAP_MS)) return
+
+        val app = screenDetector.currentApp(now)?.takeIf { it.packageName == packageName }
+        val reaction = screenCommentEngine.commentForVisual(labels, app, now) ?: return
+        screenCommentEngine.note("visual", reaction.comment, now)
+        applyScreenReaction(reaction)
+    }
+
+    private fun applyScreenReaction(reaction: ScreenReaction) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (reaction.activity != currentActivity) {
+            val decision = behaviorScheduler.decisionFor(reaction.activity, stats, hour).copy(
+                cause = reaction.cause,
+                result = reaction.result,
+                durationMs = reaction.durationMs,
+                speak = false
+            )
+            applyDecision(decision, manual = true)
+        }
+        showBubble(reaction.comment, durationMs = reaction.durationMs)
+        showTemporaryExpression(reaction.expression, reaction.durationMs)
+        debugCause = reaction.cause
+        debugResult = reaction.result
+        lastBubbleAt = System.currentTimeMillis()
+        OverlayPrefs.saveLastMessage(this, reaction.comment)
     }
 
     /**
@@ -1308,6 +1424,8 @@ class OverlayService : Service() {
         blinkJob?.cancel(); blinkJob = null
         bubbleJob?.cancel(); bubbleJob = null
         activityJob?.cancel(); activityJob = null
+        screenJob?.cancel(); screenJob = null
+        lastScreenPackage = ""
         debugJob?.cancel(); debugJob = null
         flingJob?.cancel(); flingJob = null
         expressionJob?.cancel(); expressionJob = null

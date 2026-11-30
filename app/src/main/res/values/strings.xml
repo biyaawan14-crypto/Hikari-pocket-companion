@@ -67,4 +67,33 @@
     <string name="food_recognition_failed">Analisis gagal: %1$s</string>
     <string name="food_not_food_feed">Hanya makanan yang dikenali yang bisa diberikan~</string>
     <string name="food_saved">Pengaturan AI disimpan.</string>
+
+    <!-- Screen Awareness System -->
+    <string name="action_screen_awareness">👀 Screen Awareness</string>
+    <string name="screen_title">Screen Awareness 👀</string>
+    <string name="screen_subtitle">Hikari mengenali konteks aplikasi yang kamu izinkan dan memberi komentar tanpa membaca isi layar.</string>
+    <string name="screen_enable">Aktifkan kesadaran konteks</string>
+    <string name="screen_usage_status">Izin Usage Access: belum diberikan</string>
+    <string name="screen_usage_access">Buka Izin Usage Access</string>
+    <string name="screen_current_app">Aplikasi depan: belum terdeteksi</string>
+    <string name="screen_allow_current">Izinkan aplikasi ini</string>
+    <string name="screen_allowed_hint">Aplikasi yang boleh dikomentari (satu packageName per baris):</string>
+    <string name="screen_allowed_hint_input">com.google.android.youtube\ncom.android.chrome</string>
+    <string name="screen_save_allowed">Simpan Daftar Aplikasi</string>
+    <string name="screen_visual_enable">Analisis visual dengan MediaProjection</string>
+    <string name="screen_visual_desc">Setelah kamu menyetujui dialog Android, Hikari mengambil satu frame setiap 8 detik hanya untuk dikenali label objeknya. Frame tidak disimpan dan tidak dikirim keluar.</string>
+    <string name="screen_capture_status">Analisis visual: tidak aktif</string>
+    <string name="screen_start_visual">Mulai Analisis Visual (izin layar)</string>
+    <string name="screen_pause_visual">Jeda Analisis Visual</string>
+    <string name="screen_stop_visual">Hentikan Analisis Visual</string>
+    <string name="screen_privacy_note">Privasi: tidak ada screenshot diam-diam, tidak membaca pesan/password, tidak merekam layar, dan tidak menyimpan gambar. Gunakan tombol jeda/hentikan kapan saja.</string>
+    <string name="screen_consent_title">Izinkan analisis layar?</string>
+    <string name="screen_consent_desc">Android akan menampilkan dialog sistem. Hikari hanya akan mengenali label objek generik dari frame yang diambil berkala. Tidak menyimpan gambar, tidak membaca teks, tidak mengirim data, dan tidak berlaku untuk aplikasi pesan/bank/password.</string>
+    <string name="screen_consent_ok">Ya, lanjutkan</string>
+    <string name="screen_capture_started">Analisis visual dimulai.</string>
+    <string name="screen_capture_denied">Izin layar ditolak. Hikari tidak mengambil apa pun.</string>
+    <string name="screen_capture_paused">Analisis visual dijeda.</string>
+    <string name="screen_capture_resumed">Analisis visual dilanjutkan.</string>
+    <string name="screen_capture_stopped">Analisis visual dihentikan.</string>
+    <string name="screen_saved">Daftar aplikasi disimpan.</string>
 </resources>

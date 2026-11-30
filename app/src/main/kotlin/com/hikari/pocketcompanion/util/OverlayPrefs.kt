@@ -27,6 +27,13 @@ object OverlayPrefs {
     private const val KEY_VOICE_PITCH = "voice_pitch"
     private const val KEY_TTS_VOICE_NAME = "tts_voice_name"
 
+    // Screen Awareness System
+    private const val KEY_SCREEN_AWARENESS_ENABLED = "screen_awareness_enabled"
+    private const val KEY_SCREEN_VISUAL_ENABLED = "screen_visual_enabled"
+    private const val KEY_SCREEN_CAPTURE_ACTIVE = "screen_capture_active"
+    private const val KEY_SCREEN_CAPTURE_PAUSED = "screen_capture_paused"
+    private const val KEY_ALLOWED_APPS = "screen_allowed_apps"
+
     private fun prefs(context: Context) =
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -137,5 +144,54 @@ object OverlayPrefs {
 
     fun setTtsVoiceName(context: Context, name: String) {
         prefs(context).edit().putString(KEY_TTS_VOICE_NAME, name).apply()
+    }
+
+    // ---- Screen Awareness System ----
+
+    fun isScreenAwarenessEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCREEN_AWARENESS_ENABLED, false)
+
+    fun setScreenAwarenessEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCREEN_AWARENESS_ENABLED, enabled).apply()
+    }
+
+    fun isScreenVisualEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCREEN_VISUAL_ENABLED, false)
+
+    fun setScreenVisualEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCREEN_VISUAL_ENABLED, enabled).apply()
+    }
+
+    fun isScreenCaptureActive(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCREEN_CAPTURE_ACTIVE, false)
+
+    fun setScreenCaptureActive(context: Context, active: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCREEN_CAPTURE_ACTIVE, active).apply()
+    }
+
+    fun isScreenCapturePaused(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCREEN_CAPTURE_PAUSED, false)
+
+    fun setScreenCapturePaused(context: Context, paused: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SCREEN_CAPTURE_PAUSED, paused).apply()
+    }
+
+    /** Daftar packageName yang boleh dikomentari saat dibuka. */
+    fun getAllowedApps(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_ALLOWED_APPS, emptySet())
+            .orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+    fun setAllowedApps(context: Context, packages: Collection<String>) {
+        val cleaned = packages.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        prefs(context).edit().putStringSet(KEY_ALLOWED_APPS, cleaned).apply()
+    }
+
+    fun addAllowedApp(context: Context, packageName: String) {
+        val trimmed = packageName.trim()
+        if (trimmed.isBlank()) return
+        setAllowedApps(context, getAllowedApps(context) + trimmed)
     }
 }

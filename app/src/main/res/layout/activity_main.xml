@@ -55,6 +55,13 @@
             android:text="@string/action_voice" />
 
         <Button
+            android:id="@+id/btnOpenScreenAwareness"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/action_screen_awareness" />
+
+        <Button
             android:id="@+id/btnOpenFood"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

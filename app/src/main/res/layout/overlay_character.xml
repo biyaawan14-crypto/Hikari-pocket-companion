@@ -22,14 +22,28 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <ImageView
-        android:id="@+id/characterImage"
-        android:layout_width="110dp"
-        android:layout_height="150dp"
-        android:adjustViewBounds="true"
-        android:background="@android:color/transparent"
-        android:contentDescription="@string/hikari_character"
-        android:scaleType="fitCenter"
-        android:src="@drawable/hikari_idle" />
+    <FrameLayout
+        android:id="@+id/characterContainer"
+        android:layout_width="140dp"
+        android:layout_height="180dp"
+        android:background="@android:color/transparent">
+
+        <WebView
+            android:id="@+id/characterWebView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scrollbars="none" />
+
+        <!-- Transparent touch layer so overlay drag/tap works over WebView -->
+        <View
+            android:id="@+id/characterTouch"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:contentDescription="@string/hikari_character"
+            android:focusable="false" />
+    </FrameLayout>
 
 </LinearLayout>

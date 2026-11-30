@@ -1,7 +1,9 @@
 package com.hikari.pocketcompanion.service
 
+import android.annotation.SuppressLint
 import android.app.Service
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.IBinder
 import android.view.Gravity
@@ -9,8 +11,10 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.hikari.pocketcompanion.R
@@ -77,11 +81,10 @@ class OverlayService : Service() {
 
     private var isWalking = false
     private var walkDirection = 1 // 1 = kanan, -1 = kiri
-    private var walkFrame = R.drawable.hikari_walk1
     private var autoWalkPausedUntil = 0L
     private var isDragging = false
     private var isJumping = false
-    private var currentExpression = 0
+    private var currentExpression = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -149,7 +152,8 @@ class OverlayService : Service() {
 
         bindCharacterActions(charView)
         bindHudActions(hud)
-        attachDrag(charView.findViewById(R.id.characterImage), charView, charParams)
+        setupCharacterWebView(charView.findViewById(R.id.characterWebView))
+        attachDrag(charView.findViewById(R.id.characterTouch), charView, charParams)
 
         characterView = charView
         characterParams = charParams
@@ -165,15 +169,50 @@ class OverlayService : Service() {
         startActivityLoop()
     }
 
-    private fun characterImage(): ImageView? =
-        characterView?.findViewById(R.id.characterImage)
+    private fun characterContainer(): View? =
+        characterView?.findViewById(R.id.characterContainer)
+
+    private fun characterWebView(): WebView? =
+        characterView?.findViewById(R.id.characterWebView)
+
+    private fun characterTouch(): View? =
+        characterView?.findViewById(R.id.characterTouch)
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupCharacterWebView(webView: WebView) {
+        webView.setBackgroundColor(Color.TRANSPARENT)
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.allowFileAccess = true
+        webView.settings.allowContentAccess = true
+        webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+        webView.isClickable = false
+        webView.isFocusable = false
+        webView.isLongClickable = false
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                view.setBackgroundColor(Color.TRANSPARENT)
+                sendToCharacter("setAction", currentActivity.name.lowercase())
+            }
+        }
+        webView.loadUrl("file:///android_asset/hikari3d.html")
+    }
+
+    private fun sendToCharacter(fn: String, arg: String) {
+        val webView = characterWebView() ?: return
+        val safeArg = arg.replace("\\", "\\\\").replace("'", "\\'")
+        webView.post { webView.evaluateJavascript("$fn('$safeArg')", null) }
+    }
 
     private fun bindCharacterActions(view: View) {
-        val character = view.findViewById<ImageView>(R.id.characterImage)
-        character.setOnClickListener {
+        view.findViewById<View>(R.id.characterTouch).setOnClickListener {
             bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
-            showTemporaryExpression(R.drawable.hikari_happy, 1200L)
-            playJumpAnimation(it)
+            showTemporaryExpression("happy", 1200L)
+            playJumpAnimation(characterContainer() ?: it)
             showBubble(pickTapLine())
         }
     }
@@ -204,7 +243,7 @@ class OverlayService : Service() {
         }
 
         jump.setOnClickListener {
-            characterImage()?.let { playJumpAnimation(it) }
+            characterContainer()?.let { playJumpAnimation(it) }
             enterActivity(HikariActivity.JUMP, manual = true)
         }
 
@@ -289,13 +328,13 @@ class OverlayService : Service() {
                 delay(45)
                 val view = characterView ?: continue
                 val params = characterParams ?: continue
-                val character = characterImage() ?: continue
+                val character = characterContainer() ?: continue
                 if (currentActivity != HikariActivity.WALK || isDragging ||
                     System.currentTimeMillis() < autoWalkPausedUntil
                 ) continue
 
                 val screenW = resources.displayMetrics.widthPixels
-                val width = view.width.takeIf { it > 0 } ?: dp(110)
+                val width = view.width.takeIf { it > 0 } ?: dp(140)
                 val maxX = (screenW - width).coerceAtLeast(0)
                 var nextX = params.x + walkDirection * 3
                 if (nextX <= 0) {
@@ -311,8 +350,6 @@ class OverlayService : Service() {
                     character.scaleX = walkDirection.toFloat()
                     character.translationY = sin(step * 0.35).toFloat() * 4f
                     character.rotation = sin(step * 0.18).toFloat() * 1.5f
-                    walkFrame = if ((step / 4) % 2 == 0)
-                        R.drawable.hikari_walk1 else R.drawable.hikari_walk2
                     restoreExpression()
                 }
 
@@ -331,7 +368,7 @@ class OverlayService : Service() {
         walkJob?.cancel()
         walkJob = null
         hudView?.findViewById<Button>(R.id.btnWalk)?.text = "🚶"
-        characterImage()?.let { character ->
+        characterContainer()?.let { character ->
             character.animate().cancel()
             character.translationY = 0f
             character.rotationY = 0f
@@ -413,29 +450,31 @@ class OverlayService : Service() {
         restoreExpression()
     }
 
-    private fun expressionFor(mood: CharacterMood): Int = when (mood) {
-        CharacterMood.HUNGRY -> R.drawable.hikari_hungry
-        CharacterMood.SLEEPY -> R.drawable.hikari_sleepy
-        CharacterMood.HAPPY, CharacterMood.PLAYFUL, CharacterMood.TALKING -> R.drawable.hikari_happy
-        else -> R.drawable.hikari_idle
+    private fun expressionFor(mood: CharacterMood): String = when (mood) {
+        CharacterMood.HUNGRY -> "hungry"
+        CharacterMood.SLEEPY -> "sleepy"
+        CharacterMood.HAPPY, CharacterMood.PLAYFUL -> "happy"
+        CharacterMood.TALKING -> "talk"
+        CharacterMood.THINKING -> "think"
+        else -> "idle"
     }
 
-    private fun visualFor(activity: HikariActivity): Int = when (activity) {
+    private fun visualFor(activity: HikariActivity): String = when (activity) {
         HikariActivity.IDLE -> expressionFor(stats.dominantMood())
-        HikariActivity.WALK -> walkFrame
-        HikariActivity.EAT -> R.drawable.hikari_eat
-        HikariActivity.DRINK -> R.drawable.hikari_drink
-        HikariActivity.SLEEP -> R.drawable.hikari_sleep
-        HikariActivity.PLAY -> R.drawable.hikari_happy
-        HikariActivity.DANCE -> R.drawable.hikari_dance
-        HikariActivity.READ -> R.drawable.hikari_read
-        HikariActivity.SIT -> R.drawable.hikari_sit
-        HikariActivity.WAVE -> R.drawable.hikari_wave
-        HikariActivity.CLEAN -> R.drawable.hikari_clean
-        HikariActivity.EXERCISE -> R.drawable.hikari_exercise
-        HikariActivity.THINK -> R.drawable.hikari_think
-        HikariActivity.TALK -> R.drawable.hikari_talk
-        HikariActivity.JUMP -> R.drawable.hikari_jump
+        HikariActivity.WALK -> "walk"
+        HikariActivity.EAT -> "eat"
+        HikariActivity.DRINK -> "drink"
+        HikariActivity.SLEEP -> "sleep"
+        HikariActivity.PLAY -> "play"
+        HikariActivity.DANCE -> "dance"
+        HikariActivity.READ -> "read"
+        HikariActivity.SIT -> "sit"
+        HikariActivity.WAVE -> "wave"
+        HikariActivity.CLEAN -> "clean"
+        HikariActivity.EXERCISE -> "exercise"
+        HikariActivity.THINK -> "think"
+        HikariActivity.TALK -> "talk"
+        HikariActivity.JUMP -> "jump"
     }
 
     private fun restoreExpression() {
@@ -475,7 +514,7 @@ class OverlayService : Service() {
     private fun advanceActivityFrame() {
         if (isJumping || isDragging || currentActivity == HikariActivity.WALK) return
         activityFrame++
-        val character = characterImage() ?: return
+        val character = characterContainer() ?: return
         setExpression(visualFor(currentActivity))
 
         val (bob, tilt) = when (currentActivity) {
@@ -510,32 +549,20 @@ class OverlayService : Service() {
 
     private fun pick(vararg lines: String): String = lines[random.nextInt(lines.size)]
 
-    private fun setExpression(resId: Int) {
-        if (currentExpression == resId) return
-        currentExpression = resId
-        characterImage()?.setImageResource(resId)
+    private fun setExpression(action: String) {
+        if (currentExpression == action) return
+        currentExpression = action
+        sendToCharacter("setAction", action)
     }
 
     private fun startBlinkLoop() {
         blinkJob?.cancel()
-        blinkJob = serviceScope.launch {
-            while (isActive) {
-                delay(2000L + random.nextInt(3000))
-                if (!isJumping && characterView != null && currentActivity in setOf(
-                        HikariActivity.IDLE, HikariActivity.SIT, HikariActivity.READ,
-                        HikariActivity.THINK, HikariActivity.TALK, HikariActivity.WAVE
-                    )
-                ) {
-                    setExpression(R.drawable.hikari_blink)
-                    delay(110)
-                    restoreExpression()
-                }
-            }
-        }
+        // 3D model plays full animation clips; blink is handled by model animations where available.
+        // Keep loop minimal to avoid interrupting current clip.
     }
 
-    private fun showTemporaryExpression(resId: Int, durationMs: Long) {
-        setExpression(resId)
+    private fun showTemporaryExpression(action: String, durationMs: Long) {
+        setExpression(action)
         serviceScope.launch {
             delay(durationMs)
             restoreExpression()

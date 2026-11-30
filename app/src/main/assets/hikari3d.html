@@ -4,23 +4,85 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <style>
-    html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; }
-    model-viewer { width:100%; height:100%; background:transparent; --poster-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: transparent;
+    }
+    model-viewer {
+      width: 100%; height: 100%;
+      background: transparent;
+      --poster-color: transparent;
+      --progress-bar-color: transparent;
+    }
   </style>
   <script type="module" src="model-viewer.min.js"></script>
 </head>
 <body>
   <model-viewer
+    id="hikari"
     src="hikari.glb"
     alt="Hikari 3D"
-    auto-rotate
-    rotation-per-second="30deg"
-    camera-controls
-    disable-zoom
+    camera-orbit="0deg 75deg 105%"
+    camera-target="auto auto auto"
+    field-of-view="28deg"
     interaction-prompt="none"
-    exposure="1.1"
-    shadow-intensity="0.6"
+    disable-zoom
+    disable-pan
+    disable-tap
+    exposure="1.05"
+    shadow-intensity="0.55"
+    shadow-softness="0.8"
+    environment-image="neutral"
+    animation-name="Locomotion_Idle"
+    animation-crossfade-duration="350"
+    autoplay
     style="background:transparent;">
   </model-viewer>
+
+  <script>
+    const mv = document.getElementById('hikari');
+    let currentAction = 'idle';
+
+    // Map overlay actions to Kay animation clips (see animation_library_report.txt)
+    const ACTIONS = {
+      idle:     { clip: 'Locomotion_Idle', orbit: '0deg 75deg 105%',  exposure: '1.05' },
+      walk:     { clip: 'Locomotion_Walk', orbit: '10deg 76deg 105%',  exposure: '1.05' },
+      eat:      { clip: 'Action_Pick_Up',  orbit: '-10deg 72deg 100%', exposure: '1.08' },
+      drink:    { clip: 'Action_Pick_Up',  orbit: '-8deg 72deg 100%',  exposure: '1.08' },
+      sleep:    { clip: 'Gesture_Sleep',   orbit: '20deg 82deg 112%',  exposure: '0.90' },
+      play:     { clip: 'Gesture_Cheer',   orbit: '-15deg 72deg 100%', exposure: '1.12' },
+      dance:    { clip: 'Gesture_Dance',   orbit: '0deg 72deg 100%',   exposure: '1.12' },
+      read:     { clip: 'Locomotion_Sit',  orbit: '10deg 78deg 106%',  exposure: '1.00' },
+      sit:      { clip: 'Locomotion_Sit',  orbit: '0deg 80deg 108%',   exposure: '1.00' },
+      wave:     { clip: 'Action_Wave',     orbit: '-12deg 74deg 102%', exposure: '1.08' },
+      clean:    { clip: 'Action_Push',     orbit: '15deg 76deg 104%',  exposure: '1.05' },
+      exercise: { clip: 'Action_Punch_Combo', orbit: '0deg 72deg 100%', exposure: '1.12' },
+      think:    { clip: 'Emotion_Think',   orbit: '12deg 76deg 105%',  exposure: '1.00' },
+      talk:     { clip: 'Emotion_Happy',   orbit: '-10deg 74deg 102%', exposure: '1.08' },
+      jump:     { clip: 'Locomotion_Jump', orbit: '0deg 72deg 100%',   exposure: '1.10' },
+      happy:    { clip: 'Emotion_Happy',   orbit: '-10deg 72deg 100%', exposure: '1.12' },
+      hungry:   { clip: 'Emotion_Sad',     orbit: '8deg 80deg 108%',   exposure: '0.98' },
+      sleepy:   { clip: 'Gesture_Sleep',   orbit: '20deg 84deg 112%',  exposure: '0.90' },
+      blink:    { clip: 'Face_Blink',      orbit: '0deg 75deg 105%',   exposure: '1.05' }
+    };
+
+    window.setAction = function(name) {
+      currentAction = name || 'idle';
+      const cfg = ACTIONS[currentAction] || ACTIONS.idle;
+      if (cfg.clip) mv.animationName = cfg.clip;
+      if (cfg.orbit) mv.cameraOrbit = cfg.orbit;
+      if (cfg.exposure) mv.exposure = cfg.exposure;
+    };
+
+    window.setMood = function(mood) {
+      const map = {
+        HUNGRY: 'hungry', BORED: 'idle', SLEEPY: 'sleepy',
+        PLAYFUL: 'happy', HAPPY: 'happy', THINKING: 'think', TALKING: 'talk'
+      };
+      window.setAction(map[mood] || 'idle');
+    };
+
+    mv.addEventListener('load', () => window.setAction('idle'));
+  </script>
 </body>
 </html>

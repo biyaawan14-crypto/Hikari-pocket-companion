@@ -112,9 +112,10 @@
     };
 
     function reportError(msg) {
-      showStatus('3D error: ' + msg);
+      const full = String(msg) + ' [' + webglInfo() + ']';
+      showStatus('3D error: ' + full);
       if (window.Android && Android.on3DError) {
-        try { Android.on3DError(String(msg)); } catch (_) {}
+        try { Android.on3DError(full); } catch (_) {}
       }
     }
 
@@ -124,14 +125,27 @@
       reportError(detail);
     });
 
+    function webglInfo() {
+      try {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) return 'no-webgl';
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+        return 'webgl-ok:' + renderer;
+      } catch (e) {
+        return 'webgl-error';
+      }
+    }
+
     showStatus('Loading 3D...');
     loadModelViewer().then(() => {
-      if (!customElements.get('model-viewer')) reportError('model-viewer unavailable');
-    }).catch((e) => reportError('model-viewer load failed'));
+      if (!customElements.get('model-viewer')) reportError('model-viewer unavailable (' + webglInfo() + ')');
+    }).catch((e) => reportError('model-viewer load failed (' + webglInfo() + ')'));
 
     // If WebGL/model fails silently, fallback after timeout
     setTimeout(() => {
-      if (!mv.loaded) reportError('timeout');
+      if (!mv.loaded) reportError('timeout (' + webglInfo() + ')');
     }, 20000);
   </script>
 </body>

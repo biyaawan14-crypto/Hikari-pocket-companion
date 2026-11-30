@@ -75,7 +75,7 @@ object NotificationHelper {
     fun screenCaptureNotificationId(): Int = SCREEN_CAPTURE_NOTIFICATION_ID
 
     fun buildScreenCaptureNotification(context: Context, paused: Boolean): Notification {
-        ensureChannel()
+        ensureChannel(context)
 
         val openIntent = Intent(context, ScreenAwarenessActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

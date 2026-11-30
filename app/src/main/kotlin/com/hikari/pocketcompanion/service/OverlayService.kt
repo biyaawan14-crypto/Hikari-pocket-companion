@@ -12,9 +12,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.ProgressBar
@@ -183,6 +186,11 @@ class OverlayService : Service() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupCharacterWebView(webView: WebView) {
+        // Serve assets lewat origin https agar import ES module model-viewer tidak diblokir CORS file://.
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
         webView.setBackgroundColor(Color.TRANSPARENT)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
@@ -201,12 +209,17 @@ class OverlayService : Service() {
         webView.isLongClickable = false
         webView.addJavascriptInterface(CharacterBridge(), "Android")
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
             override fun onPageFinished(view: WebView, url: String) {
                 view.setBackgroundColor(Color.TRANSPARENT)
                 sendToCharacter("setAction", currentActivity.name.lowercase())
             }
         }
-        webView.loadUrl("file:///android_asset/hikari3d.html")
+        webView.loadUrl("https://appassets.androidplatform.net/assets/hikari3d.html")
     }
 
     private fun sendToCharacter(fn: String, arg: String) {

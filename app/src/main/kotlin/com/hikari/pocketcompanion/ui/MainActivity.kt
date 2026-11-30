@@ -35,10 +35,10 @@ class MainActivity : AppCompatActivity() {
         btnOverlayPermission = findViewById(R.id.btnOverlayPermission)
 
         findViewById<Button>(R.id.btnOpenChat).setOnClickListener {
-            startActivity(Intent(this, ChatActivity::class.java))
+            launchOverlayChat(listen = false)
         }
         findViewById<Button>(R.id.btnOpenVoice).setOnClickListener {
-            startActivity(Intent(this, VoiceActivity::class.java))
+            launchOverlayChat(listen = true)
         }
         findViewById<Button>(R.id.btnOpenScreenAwareness).setOnClickListener {
             startActivity(Intent(this, ScreenAwarenessActivity::class.java))
@@ -101,6 +101,22 @@ class MainActivity : AppCompatActivity() {
         }
         btnToggleCompanion.isEnabled = overlayGranted
         btnToggleCompanion.text = if (OverlayService.isRunning) "Hentikan Companion" else "Mulai Companion"
+    }
+
+    /** Buka chat/voice langsung sebagai overlay; tidak membuka Activity percakapan. */
+    private fun launchOverlayChat(listen: Boolean) {
+        if (!PermissionHelper.canDrawOverlays(this)) {
+            statusText.text = "Status: izin overlay belum diberikan"
+            startActivity(PermissionHelper.overlaySettingsIntent(this))
+            return
+        }
+        ensureNotificationPermission()
+        val intent = Intent(this, OverlayService::class.java).apply {
+            action = if (listen) OverlayService.ACTION_OPEN_VOICE else OverlayService.ACTION_OPEN_CHAT
+        }
+        ContextCompat.startForegroundService(this, intent)
+        statusText.text = if (listen) "Status: voice chat overlay dibuka" else "Status: chat overlay dibuka"
+        moveTaskToBack(true)
     }
 
     private fun startOverlayService() {

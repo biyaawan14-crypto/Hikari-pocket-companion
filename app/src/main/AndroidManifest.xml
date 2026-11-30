@@ -78,6 +78,11 @@
             android:exported="false"
             android:label="@string/screen_title"
             android:theme="@style/Theme.HikariPocketCompanion" />
+        <activity
+            android:name=".ui.MicPermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.HikariPocketCompanion.Dialog" />
 
         <!-- Foto kamera disimpan di cache aplikasi dan dibagikan lewat FileProvider -->
         <provider

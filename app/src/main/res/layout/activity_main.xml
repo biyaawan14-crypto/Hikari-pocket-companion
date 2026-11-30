@@ -45,14 +45,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Chat dengan Hikari ✨" />
+            android:text="@string/action_chat_overlay" />
 
         <Button
             android:id="@+id/btnOpenVoice"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="@string/action_voice" />
+            android:text="@string/action_voice_overlay" />
 
         <Button
             android:id="@+id/btnOpenScreenAwareness"

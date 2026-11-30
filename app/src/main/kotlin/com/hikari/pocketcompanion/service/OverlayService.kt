@@ -2,8 +2,10 @@ package com.hikari.pocketcompanion.service
 
 import android.annotation.SuppressLint
 import android.app.Service
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.media.AudioManager
@@ -16,11 +18,14 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -29,9 +34,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.ActivityBrain
 import com.hikari.pocketcompanion.data.ForegroundAppDetector
@@ -43,11 +50,14 @@ import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.ui.FoodActivity
+import com.hikari.pocketcompanion.ui.MicPermissionActivity
 import com.hikari.pocketcompanion.ui.ScreenAwarenessActivity
 import com.hikari.pocketcompanion.ui.VoiceActivity
 import com.hikari.pocketcompanion.engine.BehaviorScheduler
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.NeedsSystem
+import com.hikari.pocketcompanion.engine.SpeechInputEngine
+import com.hikari.pocketcompanion.engine.VoiceEngine
 import com.hikari.pocketcompanion.model.FoodCategory
 import com.hikari.pocketcompanion.model.FoodRecognitionResult
 import com.hikari.pocketcompanion.model.RecognitionStatus
@@ -95,6 +105,14 @@ class OverlayService : Service() {
         const val EXTRA_VOICE_TEXT = "extra_voice_text"
         const val EXTRA_VOICE_EXPRESSION = "extra_voice_expression"
 
+        // Overlay Chat & Voice
+        const val ACTION_OPEN_CHAT = "com.hikari.pocketcompanion.action.OPEN_OVERLAY_CHAT"
+        const val ACTION_OPEN_VOICE = "com.hikari.pocketcompanion.action.OPEN_OVERLAY_VOICE"
+        const val ACTION_VOICE_START = "com.hikari.pocketcompanion.action.OVERLAY_VOICE_START"
+        const val ACTION_VOICE_STOP = "com.hikari.pocketcompanion.action.OVERLAY_VOICE_STOP"
+        const val ACTION_VOICE_PERMISSION_DENIED =
+            "com.hikari.pocketcompanion.action.OVERLAY_VOICE_PERMISSION_DENIED"
+
         // Screen Awareness System
         const val ACTION_SCREEN_VISUAL = "com.hikari.pocketcompanion.action.SCREEN_VISUAL"
         const val EXTRA_SCREEN_LABELS = "extra_screen_labels"
@@ -122,6 +140,13 @@ class OverlayService : Service() {
     private var characterView: View? = null
     private var characterParams: WindowManager.LayoutParams? = null
     private var hudView: View? = null
+    private var chatView: View? = null
+    private var chatParams: WindowManager.LayoutParams? = null
+
+    private val voiceEngine by lazy { VoiceEngine(applicationContext) }
+    private val speech by lazy { SpeechInputEngine(applicationContext) }
+    private var voiceEnginesReady = false
+    private var speechSpeaking = false
 
     private var stats: CharacterStats = CharacterStats()
     private var tickJob: Job? = null
@@ -241,8 +266,30 @@ class OverlayService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_CHAT -> {
+                if (characterView == null) startOverlay()
                 val msg = intent.getStringExtra(EXTRA_CHAT_MESSAGE).orEmpty()
                 if (msg.isNotBlank()) handleUserMessage(msg)
+            }
+            ACTION_OPEN_CHAT -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = true)
+            }
+            ACTION_OPEN_VOICE -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                startOverlayListening()
+            }
+            ACTION_VOICE_START -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                startOverlayListening()
+            }
+            ACTION_VOICE_STOP -> stopOverlayListening()
+            ACTION_VOICE_PERMISSION_DENIED -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                updateChatStatus(getString(R.string.voice_permission_denied))
+                updateMicButton(false)
             }
             ACTION_FEED -> {
                 if (PermissionHelper.canDrawOverlays(this)) startOverlay()
@@ -455,18 +502,13 @@ class OverlayService : Service() {
         close.setOnClickListener { stopOverlay(); stopSelf() }
 
         chat.setOnClickListener {
-            val i = Intent(this, ChatInputActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(i)
+            if (chatView == null) openChatBar(showKeyboard = true) else closeChatBar()
         }
 
         val voice = view.findViewById<Button>(R.id.btnVoice)
         voice.setOnClickListener {
-            val i = Intent(this, VoiceActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(i)
+            openChatBar(showKeyboard = false)
+            if (speech.isListening()) stopOverlayListening() else startOverlayListening()
         }
 
         val screenAwareness = view.findViewById<Button>(R.id.btnScreenAwareness)
@@ -764,7 +806,249 @@ class OverlayService : Service() {
         }
     }
 
-    private fun handleUserMessage(text: String) {
+    /**
+     * Chat bar mengambang: tetap di atas aplikasi lain, tidak membuka Activity.
+     * Jendela dibuat focusable hanya saat bar ini terbuka supaya EditText bisa menerima ketikan.
+     */
+    private fun openChatBar(showKeyboard: Boolean = true) {
+        chatView?.let { existing ->
+            if (showKeyboard) focusChatInput(existing)
+            return
+        }
+
+        val manager = windowManager ?: return
+        val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as? LayoutInflater ?: return
+        val view = inflater.inflate(R.layout.overlay_chat_bar, null)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = dp(12)
+            y = dp(16)
+        }
+
+        val input = view.findViewById<EditText>(R.id.overlayChatInput)
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submitOverlayChat()
+                true
+            } else false
+        }
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                closeChatBar()
+                true
+            } else false
+        }
+
+        view.findViewById<Button>(R.id.btnOverlaySend).setOnClickListener { submitOverlayChat() }
+        view.findViewById<Button>(R.id.btnOverlayMic).setOnClickListener {
+            if (speech.isListening()) stopOverlayListening() else startOverlayListening()
+        }
+        view.findViewById<Button>(R.id.btnOverlayVoiceSettings).setOnClickListener {
+            val intent = Intent(this, VoiceActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+        view.findViewById<Button>(R.id.btnOverlayChatClose).setOnClickListener { closeChatBar() }
+        attachChatHandleDrag(view.findViewById(R.id.overlayChatHandle), view, params)
+
+        try {
+            manager.addView(view, params)
+        } catch (e: Exception) {
+            android.util.Log.w("HikariOverlay", "Gagal buka chat bar: ${e.message}")
+            return
+        }
+        chatView = view
+        chatParams = params
+        if (voiceEnginesReady && speech.isListening()) updateMicButton(true)
+        if (showKeyboard) focusChatInput(view)
+    }
+
+    private fun focusChatInput(view: View) {
+        val input = view.findViewById<EditText>(R.id.overlayChatInput) ?: return
+        view.post {
+            input.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideKeyboard(view: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        try { imm.hideSoftInputFromWindow(view.windowToken, 0) } catch (_: Exception) {}
+    }
+
+    /** Handle kecil untuk memindahkan chat bar tanpa menimpa posisi karakter. */
+    private fun attachChatHandleDrag(
+        handle: View,
+        root: View,
+        params: WindowManager.LayoutParams
+    ) {
+        var initialX = 0
+        var initialY = 0
+        var touchX = 0f
+        var touchY = 0f
+
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    val maxX = (resources.displayMetrics.widthPixels - root.width.coerceAtLeast(1)).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - root.height.coerceAtLeast(1)).coerceAtLeast(0)
+                    params.x = (initialX + dx).coerceIn(0, maxX)
+                    params.y = (initialY + dy).coerceIn(0, maxY)
+                    try { windowManager?.updateViewLayout(root, params) } catch (_: Exception) {}
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    autoWalkPausedUntil = System.currentTimeMillis() + 2_500L
+                }
+            }
+            true
+        }
+    }
+
+    private fun submitOverlayChat() {
+        val view = chatView ?: return
+        val input = view.findViewById<EditText>(R.id.overlayChatInput) ?: return
+        val text = input.text.toString().trim()
+        if (text.isBlank()) {
+            updateChatStatus(getString(R.string.overlay_chat_empty))
+            return
+        }
+        if (voiceEnginesReady && speech.isListening()) stopOverlayListening()
+        input.text.clear()
+        hideKeyboard(view)
+        // Balasan dibacakan bila auto-TTS aktif; VoiceEngine tetap mengecek preferensi.
+        handleUserMessage(text, speakReply = true)
+    }
+
+    private fun closeChatBar(cancelListening: Boolean = true) {
+        val view = chatView ?: return
+        if (cancelListening && voiceEnginesReady && speech.isListening()) {
+            speech.cancel()
+            speechSpeaking = false
+        }
+        hideKeyboard(view)
+        try { windowManager?.removeView(view) } catch (_: Exception) {}
+        chatView = null
+        chatParams = null
+    }
+
+    private fun updateChatStatus(text: String) {
+        chatView?.findViewById<TextView>(R.id.overlayChatStatus)?.text = text
+    }
+
+    private fun updateMicButton(listening: Boolean) {
+        val mic = chatView?.findViewById<Button>(R.id.btnOverlayMic) ?: return
+        mic.setText(
+            if (listening) R.string.overlay_chat_mic_stop else R.string.overlay_chat_mic
+        )
+    }
+
+    /** Pasang callback STT/TTS sekali; engine dibuat malas supaya hemat saat chat biasa. */
+    private fun ensureOverlayVoice() {
+        if (voiceEnginesReady) return
+
+        voiceEngine.setReadyListener { ok ->
+            if (!ok) updateChatStatus(getString(R.string.overlay_chat_tts_unavailable))
+        }
+        voiceEngine.onSpeakingChanged = { speaking ->
+            if (speaking) {
+                updateChatStatus(getString(R.string.overlay_chat_speaking))
+            } else if (!(voiceEnginesReady && speech.isListening())) {
+                updateChatStatus(getString(R.string.overlay_chat_status))
+            }
+        }
+
+        speech.onState = { state ->
+            when (state) {
+                SpeechInputEngine.State.LISTENING -> {
+                    speechSpeaking = true
+                    updateChatStatus(getString(R.string.overlay_chat_listening))
+                    updateMicButton(true)
+                }
+                SpeechInputEngine.State.PROCESSING -> {
+                    speechSpeaking = false
+                    updateChatStatus(getString(R.string.overlay_chat_processing))
+                    updateMicButton(false)
+                }
+                SpeechInputEngine.State.IDLE -> {
+                    speechSpeaking = false
+                    updateMicButton(false)
+                }
+            }
+        }
+        speech.onPartial = { text ->
+            if (text.isNotBlank()) updateChatStatus("🎤 Kamu: $text")
+        }
+        speech.onText = { text ->
+            updateMicButton(false)
+            handleUserMessage(text, speakReply = true)
+        }
+        speech.onError = { message ->
+            speechSpeaking = false
+            updateMicButton(false)
+            updateChatStatus(message)
+        }
+
+        voiceEnginesReady = true
+    }
+
+    /** Mikrofon aktif HANYA setelah tombol mic ditekan dan izin diberikan. */
+    private fun startOverlayListening() {
+        openChatBar(showKeyboard = false)
+        ensureOverlayVoice()
+        if (speech.isListening()) return
+        voiceEngine.stop()
+
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            updateChatStatus(getString(R.string.overlay_chat_need_permission))
+            updateMicButton(false)
+            val permissionIntent = Intent(this, MicPermissionActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(permissionIntent)
+            } catch (e: Exception) {
+                updateChatStatus("Gagal meminta izin mikrofon: ${e.message ?: "coba lagi ya"}")
+            }
+            return
+        }
+        if (!speech.isAvailable()) {
+            updateChatStatus(getString(R.string.overlay_chat_stt_unavailable))
+            updateMicButton(false)
+            return
+        }
+
+        updateChatStatus(getString(R.string.overlay_chat_listening))
+        updateMicButton(true)
+        speech.start()
+    }
+
+    private fun stopOverlayListening() {
+        if (voiceEnginesReady && speech.isListening()) speech.cancel()
+        speechSpeaking = false
+        updateMicButton(false)
+        if (chatView != null) updateChatStatus(getString(R.string.overlay_chat_stopped))
+    }
+
+    private fun handleUserMessage(text: String, speakReply: Boolean = false) {
         history.add(CompanionMessage(text, MessageSender.USER))
         // Pengguna mengajak bicara: hentikan aktivitas mandiri apa pun dan dengarkan.
         val now = System.currentTimeMillis()
@@ -778,6 +1062,13 @@ class OverlayService : Service() {
             history.add(CompanionMessage(reply, MessageSender.HIKARI))
             showBubble(reply, durationMs = 9_000)
             OverlayPrefs.saveLastMessage(this@OverlayService, reply)
+            updateChatStatus("💬 $reply")
+            if (speakReply) {
+                val tone = EmotionEngine.toneForSpeech(reply, stats)
+                showTemporaryExpression(tone.expression, 6_000L)
+                ensureOverlayVoice()
+                voiceEngine.speak(reply, tone)
+            }
             saveStats()
             updateUi()
         }
@@ -1420,6 +1711,12 @@ class OverlayService : Service() {
     private fun saveStats() { OverlayPrefs.saveStats(this, stats) }
 
     private fun stopOverlay() {
+        if (voiceEnginesReady) {
+            speech.cancel()
+            voiceEngine.stop()
+            speechSpeaking = false
+        }
+        closeChatBar(cancelListening = false)
         tickJob?.cancel(); tickJob = null
         blinkJob?.cancel(); blinkJob = null
         bubbleJob?.cancel(); bubbleJob = null
@@ -1442,6 +1739,10 @@ class OverlayService : Service() {
     override fun onDestroy() {
         saveStats()
         stopOverlay()
+        if (voiceEnginesReady) {
+            speech.destroy()
+            voiceEngine.shutdown()
+        }
         serviceScope.cancel()
         super.onDestroy()
     }

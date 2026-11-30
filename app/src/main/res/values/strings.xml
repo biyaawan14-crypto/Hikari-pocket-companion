@@ -31,6 +31,27 @@
     <string name="voice_speaking">🔊 Hikari berbicara...</string>
     <string name="voice_permission_denied">Izin mikrofon ditolak. Hikari belum boleh mendengar~</string>
 
+    <!-- Overlay Chat & Voice -->
+    <string name="action_chat_overlay">💬 Chat Hikari (mengambang)</string>
+    <string name="action_voice_overlay">🎤 Voice Chat (mengambang)</string>
+    <string name="overlay_chat_handle">💬 Hikari Chat • geser untuk memindahkan</string>
+    <string name="overlay_chat_hint">Tulis pesan ke Hikari...</string>
+    <string name="overlay_chat_send">Kirim</string>
+    <string name="overlay_chat_mic">🎤</string>
+    <string name="overlay_chat_mic_stop">⏹</string>
+    <string name="overlay_chat_settings">⚙</string>
+    <string name="overlay_chat_settings_desc">Pengaturan suara Hikari</string>
+    <string name="overlay_chat_close">Tutup chat</string>
+    <string name="overlay_chat_status">💬 Ketik pesan atau tekan mic untuk bicara</string>
+    <string name="overlay_chat_listening">🎤 MENDENGARKAN — bicara sekarang</string>
+    <string name="overlay_chat_processing">⏳ Memahami ucapan...</string>
+    <string name="overlay_chat_speaking">🔊 Hikari berbicara...</string>
+    <string name="overlay_chat_empty">Tulis pesan dulu ya~</string>
+    <string name="overlay_chat_stopped">Mendengarkan dihentikan.</string>
+    <string name="overlay_chat_need_permission">Izinkan mikrofon dulu ya, Hikari belum boleh mendengar~</string>
+    <string name="overlay_chat_tts_unavailable">TTS belum siap. Balasan tetap tampil sebagai teks ya~</string>
+    <string name="overlay_chat_stt_unavailable">Pengenalan suara tidak tersedia di perangkat ini.</string>
+
     <!-- Food Recognition & Feeding -->
     <string name="action_feed_camera">🍽️ Feed Hikari (Kamera/Galeri)</string>
     <string name="food_title">Feed Hikari 🍽️</string>

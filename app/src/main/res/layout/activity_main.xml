@@ -43,4 +43,11 @@
         android:layout_marginTop="16dp"
         android:text="Chat dengan Hikari ✨" />
 
+    <Button
+        android:id="@+id/btnOpenFood"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/action_feed_camera" />
+
 </LinearLayout>

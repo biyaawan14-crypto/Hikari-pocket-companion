@@ -40,10 +40,17 @@ import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
+import com.hikari.pocketcompanion.ui.FoodActivity
+import com.hikari.pocketcompanion.engine.EmotionEngine
+import com.hikari.pocketcompanion.engine.NeedsSystem
+import com.hikari.pocketcompanion.model.FoodCategory
+import com.hikari.pocketcompanion.model.FoodRecognitionResult
+import com.hikari.pocketcompanion.model.RecognitionStatus
 import java.util.Calendar
 import java.util.Locale
 import com.hikari.pocketcompanion.util.NotificationHelper
 import com.hikari.pocketcompanion.util.OverlayPrefs
+import com.hikari.pocketcompanion.util.PermissionHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,6 +74,12 @@ class OverlayService : Service() {
         const val ACTION_STOP = "com.hikari.pocketcompanion.action.STOP_OVERLAY"
         const val ACTION_CHAT = "com.hikari.pocketcompanion.action.CHAT"
         const val EXTRA_CHAT_MESSAGE = "extra_chat_message"
+        const val ACTION_FEED = "com.hikari.pocketcompanion.action.FEED"
+        const val EXTRA_FOOD_LABEL = "extra_food_label"
+        const val EXTRA_FOOD_CATEGORY = "extra_food_category"
+        const val EXTRA_FOOD_CONFIDENCE = "extra_food_confidence"
+        const val EXTRA_FOOD_SOURCE = "extra_food_source"
+        const val EXTRA_FOOD_FAVORITE = "extra_food_favorite"
 
         @Volatile
         var isRunning: Boolean = false
@@ -194,6 +207,10 @@ class OverlayService : Service() {
             ACTION_CHAT -> {
                 val msg = intent.getStringExtra(EXTRA_CHAT_MESSAGE).orEmpty()
                 if (msg.isNotBlank()) handleUserMessage(msg)
+            }
+            ACTION_FEED -> {
+                if (PermissionHelper.canDrawOverlays(this)) startOverlay()
+                handleFoodFeed(intent)
             }
             else -> startOverlay()
         }
@@ -392,7 +409,12 @@ class OverlayService : Service() {
             }
         }
 
-        feed.setOnClickListener { enterActivity(HikariActivity.EAT, manual = true) }
+        feed.setOnClickListener {
+            val i = Intent(this, FoodActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(i)
+        }
         drink.setOnClickListener { enterActivity(HikariActivity.DRINK, manual = true) }
         play.setOnClickListener { enterActivity(HikariActivity.PLAY, manual = true) }
         rest.setOnClickListener { enterActivity(HikariActivity.SLEEP, manual = true) }
@@ -662,6 +684,48 @@ class OverlayService : Service() {
             OverlayPrefs.saveLastMessage(this@OverlayService, reply)
             saveStats()
             updateUi()
+        }
+    }
+
+    /**
+     * Dipanggil hanya setelah AI berhasil mengenali makanan. Makanan tidak dikenal / AI gagal
+     * tidak pernah sampai ke sini, jadi Hunger tidak naik tanpa alasan.
+     */
+    private fun handleFoodFeed(intent: Intent) {
+        val categoryName = intent.getStringExtra(EXTRA_FOOD_CATEGORY).orEmpty()
+        val category = try {
+            FoodCategory.valueOf(categoryName)
+        } catch (_: Exception) {
+            FoodCategory.UNKNOWN
+        }
+        if (category == FoodCategory.UNKNOWN) {
+            showBubble("Hmm... Hikari belum yakin itu makanan.")
+            return
+        }
+
+        val label = intent.getStringExtra(EXTRA_FOOD_LABEL)
+            ?.takeIf { it.isNotBlank() }
+            ?: category.displayName
+        val favorite = intent.getBooleanExtra(EXTRA_FOOD_FAVORITE, false)
+        val result = FoodRecognitionResult(
+            status = RecognitionStatus.SUCCESS,
+            label = label,
+            category = category,
+            confidence = intent.getFloatExtra(EXTRA_FOOD_CONFIDENCE, 0f),
+            source = intent.getStringExtra(EXTRA_FOOD_SOURCE).orEmpty().ifBlank { "unknown" }
+        )
+        val reaction = EmotionEngine.forFood(result, favorite, stats)
+
+        stats = NeedsSystem.feed(stats, category, favorite)
+        OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
+        enterActivity(HikariActivity.EAT, manual = true)
+        showBubble(reaction.bubble, durationMs = 4_200L)
+        if (reaction.hearts.isNotBlank()) showHearts(reaction.hearts)
+
+        // Animasi makan lebih dulu, lalu ekspresi sesuai makanannya.
+        serviceScope.launch {
+            delay(1_200L)
+            showTemporaryExpression(reaction.expression, 2_400L)
         }
     }
 

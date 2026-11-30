@@ -1,6 +1,6 @@
 # Status Progres
 
-Pembaruan: 2026-12-01 (batch gesture + polish)
+Pembaruan: 2026-12-01 (batch food recognition + feeding)
 
 ## Selesai
 
@@ -17,12 +17,13 @@ Pembaruan: 2026-12-01 (batch gesture + polish)
 - **AI lokal state-aware:** `CompanionBrain` + `RuleBasedBrain` merespons berdasarkan status/riwayat; mudah diganti ke LLM.
 - Notifikasi foreground service dengan aksi hentikan.
 - GitHub Actions workflow untuk build APK.
+- **Food Recognition & Feeding:** tombol `🍽️ Feed Hikari` di MainActivity dan HUD; ambil foto via kamera (FileProvider) atau pilih dari galeri; analisis dengan ML Kit Image Labeling lokal (bundled) atau AI eksternal opsional yang **hanya dikirim setelah konfirmasi**; marker kategori (donat, pizza, sayur, buah, nasi, roti, daging, dessert, minuman, makanan umum); respons + ekspresi 3D per makanan; animasi `eat` lalu ekspresi reaksi; `NeedsSystem.feed()` menambah Hunger/Fun/Mood/Affection; riwayat dan koleksi favorit tersimpan di SharedPreferences; integrasi penuh dengan `EmotionEngine` + `NeedsSystem`.
 
 ## Catatan
 
 - Build APK dilakukan lewat GitHub Actions (Termux AGP build terkendala SDK/Build Tools).
 - Karakter 3D sekarang memakai GLB `Kay_Mobile` (57 animasi); aksi overlay dipetakan ke clip animasi model-viewer.
-- AI masih rule-based lokal; belum ada kamera/food recognition seperti Moko asli.
+- AI chat masih rule-based lokal; pengenalan makanan memakai ML Kit lokal, dengan jalur AI eksternal opsional. Foto **tidak pernah** dikirim otomatis tanpa konfirmasi, dan Hunger hanya naik jika AI benar-benar mengenali makanan (`RecognitionStatus.SUCCESS`).
 - Fitur ini terinspirasi dari konsep companion virtual, bukan salinan aset/kode Moko AI.
 - Perbaikan stabilitas 3D di HP: aset `hikari.glb` dioptimalkan 37,6 MB → 18,1 MB (WebP 512px, tanpa meshopt, 57 animasi tetap utuh), hardware acceleration diexplicitkan di manifest, `setLayerType(HARDWARE)` pada WebView dihapus, ada pengecekan WebGL lebih awal + retry sekali saat `webglcontextlost`, timeout loading diperpanjang ke 45 detik.
 - **Penyebab fallback 2D setelah optimasi pertama:** GLB memakai `EXT_meshopt_compression`, tetapi decoder meshopt tidak diaktifkan secara default di model-viewer 3.5 → model gagal load dan memicu `on3DError`. Kompresi meshopt sudah dihapus (penghematannya hanya ~0,3 MB); model sekarang memakai `EXT_texture_webp` + `KHR_mesh_quantization` yang didukung native.

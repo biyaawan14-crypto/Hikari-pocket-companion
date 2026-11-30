@@ -19,4 +19,41 @@
     <string name="action_dance">💃</string>
     <string name="action_random">🎲 Acak</string>
     <string name="action_reset_size">↺ Reset ukuran</string>
+
+    <!-- Food Recognition & Feeding -->
+    <string name="action_feed_camera">🍽️ Feed Hikari (Kamera/Galeri)</string>
+    <string name="food_title">Feed Hikari 🍽️</string>
+    <string name="food_subtitle">Ambil foto atau pilih gambar, lalu biarkan Hikari menebak makanannya.</string>
+    <string name="food_preview_desc">Pratinjau foto makanan</string>
+    <string name="food_take_photo">📷 Ambil Foto</string>
+    <string name="food_pick_gallery">🖼️ Dari Galeri</string>
+    <string name="food_analyze">🔍 Analisis Makanan</string>
+    <string name="food_use_external">Pakai AI eksternal (foto dikirim setelah konfirmasi)</string>
+    <string name="food_result_idle">Belum ada gambar. Pilih foto dulu ya~</string>
+    <string name="food_result_ready">Gambar siap. Tekan Analisis Makanan~</string>
+    <string name="food_analyzing">Hikari sedang menganalisis...</string>
+    <string name="food_not_food">Kayaknya bukan makanan. Hikari belum mau makan~</string>
+    <string name="food_unavailable">AI belum siap. Coba lagi sebentar ya~</string>
+    <string name="food_source">Sumber: %1$s</string>
+    <string name="food_favorite">☆ Jadikan Favorit</string>
+    <string name="food_favorite_on">★ Favorit Hikari</string>
+    <string name="food_feed">🍙 Beri Makan</string>
+    <string name="food_history_title">Riwayat Makanan</string>
+    <string name="food_history_empty">Belum ada riwayat.</string>
+    <string name="food_favorites_title">Koleksi Favorit Hikari</string>
+    <string name="food_favorites_empty">Belum ada favorit. Beri makan dua kali makanan yang sama~</string>
+    <string name="food_ai_settings_title">AI Eksternal (opsional)</string>
+    <string name="food_ai_settings_desc">Kosongkan untuk memakai model lokal di perangkat. Foto tidak pernah dikirim otomatis.</string>
+    <string name="food_endpoint_hint">https://endpoint-ai-anda/klasifikasi</string>
+    <string name="food_api_key_hint">API key (opsional)</string>
+    <string name="food_save_ai">Simpan Pengaturan AI</string>
+    <string name="food_consent_title">Kirim foto ke AI eksternal?</string>
+    <string name="food_consent_desc">Foto ini akan diunggah ke endpoint yang kamu simpan. Hanya foto kali ini, dan hanya setelah kamu menyetujui.</string>
+    <string name="food_consent_send">Ya, kirim sekarang</string>
+    <string name="food_fed">Hikari makan %1$s %2$s~</string>
+    <string name="food_camera_denied">Izin kamera ditolak. Bisa pakai galeri ya~</string>
+    <string name="food_image_error">Gagal membaca gambar: %1$s</string>
+    <string name="food_recognition_failed">Analisis gagal: %1$s</string>
+    <string name="food_not_food_feed">Hanya makanan yang dikenali yang bisa diberikan~</string>
+    <string name="food_saved">Pengaturan AI disimpan.</string>
 </resources>

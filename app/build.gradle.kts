@@ -11,8 +11,8 @@ android {
         applicationId = "com.hikari.pocketcompanion"
         minSdk = 31 // Android 12 - sesuai prioritas kompatibilitas
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -57,5 +57,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("androidx.webkit:webkit:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // Model lokal (bundled) - tidak mengirim gambar ke mana pun
+    implementation("com.google.mlkit:image-labeling:17.0.9")
     // SceneView 3D integration ditunda - perlu penyesuaian API/build
 }

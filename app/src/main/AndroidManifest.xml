@@ -13,6 +13,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Feedback getar saat karakter disentuh -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Kamera untuk memotret makanan (opsional, galeri tetap bisa dipakai) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <application
         android:hardwareAccelerated="true"
@@ -42,6 +47,22 @@
             android:exported="false"
             android:theme="@style/Theme.HikariPocketCompanion.Dialog"
             android:excludeFromRecents="true" />
+        <activity
+            android:name=".ui.FoodActivity"
+            android:exported="false"
+            android:label="@string/food_title"
+            android:theme="@style/Theme.HikariPocketCompanion" />
+
+        <!-- Foto kamera disimpan di cache aplikasi dan dibagikan lewat FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Service overlay: implementasi di tahap berikutnya -->
         <service

@@ -222,6 +222,13 @@ class OverlayService : Service() {
         use3DFallback = true
         android.util.Log.w("HikariOverlay", "3D fallback: $reason")
         serviceScope.launch {
+            android.widget.Toast.makeText(
+                this@OverlayService,
+                "3D gagal, pakai 2D: ${reason.take(120)}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            // Delay hiding WebView so diagnostic status in HTML is visible briefly
+            delay(3500)
             characterWebView()?.visibility = View.GONE
             characterView?.findViewById<ImageView>(R.id.characterFallback)?.apply {
                 setImageResource(R.drawable.hikari_idle)

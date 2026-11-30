@@ -14,8 +14,13 @@
       --poster-color: transparent;
       --progress-bar-color: transparent;
     }
+    #status {
+      position: absolute; left: 4px; right: 4px; bottom: 4px;
+      font: 10px sans-serif; color: rgba(255,255,255,0.9);
+      background: rgba(0,0,0,0.35); padding: 2px 4px; border-radius: 4px;
+      text-align: center; pointer-events: none; display: none;
+    }
   </style>
-  <script type="module" src="model-viewer.min.js"></script>
 </head>
 <body>
   <model-viewer
@@ -38,12 +43,39 @@
     autoplay
     style="background:transparent;">
   </model-viewer>
+  <div id="status"></div>
 
   <script>
+    const statusEl = document.getElementById('status');
+    function showStatus(msg) {
+      statusEl.style.display = 'block';
+      statusEl.textContent = msg;
+    }
+    function hideStatus() { statusEl.style.display = 'none'; }
+
+    // Load model-viewer robustly. ES module from file:// can fail in some WebViews.
+    async function loadModelViewer() {
+      if (customElements.get('model-viewer')) return;
+      try {
+        await import('./model-viewer.min.js');
+        if (customElements.get('model-viewer')) return;
+      } catch (e) {
+        console.warn('Local model-viewer import failed', e);
+      }
+      // Fallback to CDN if local module loading fails
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.type = 'module';
+        s.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js';
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('CDN model-viewer failed'));
+        document.head.appendChild(s);
+      });
+    }
+
     const mv = document.getElementById('hikari');
     let currentAction = 'idle';
 
-    // Map overlay actions to Kay animation clips (see animation_library_report.txt)
     const ACTIONS = {
       idle:     { clip: 'Locomotion_Idle', orbit: '0deg 75deg 105%',  exposure: '1.05' },
       walk:     { clip: 'Locomotion_Walk', orbit: '10deg 76deg 105%',  exposure: '1.05' },
@@ -69,6 +101,7 @@
     window.setAction = function(name) {
       currentAction = name || 'idle';
       const cfg = ACTIONS[currentAction] || ACTIONS.idle;
+      if (!mv || !customElements.get('model-viewer')) return;
       if (cfg.clip) mv.animationName = cfg.clip;
       if (cfg.orbit) mv.cameraOrbit = cfg.orbit;
       if (cfg.exposure) mv.exposure = cfg.exposure;
@@ -82,7 +115,16 @@
       window.setAction(map[mood] || 'idle');
     };
 
-    mv.addEventListener('load', () => window.setAction('idle'));
+    mv.addEventListener('load', () => { hideStatus(); window.setAction('idle'); });
+    mv.addEventListener('error', (e) => {
+      const detail = e && e.detail ? (e.detail.sourceError?.message || e.detail.type || 'error') : 'error';
+      showStatus('3D error: ' + detail);
+    });
+
+    showStatus('Loading 3D...');
+    loadModelViewer().then(() => {
+      if (!customElements.get('model-viewer')) showStatus('model-viewer unavailable');
+    }).catch((e) => showStatus('model-viewer load failed'));
   </script>
 </body>
 </html>

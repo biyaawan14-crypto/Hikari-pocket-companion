@@ -75,6 +75,7 @@
 
     const mv = document.getElementById('hikari');
     let currentAction = 'idle';
+    let lookTimer = null;
 
     const ACTIONS = {
       idle:     { clip: 'Locomotion_Idle', orbit: '0deg 75deg 105%',  exposure: '1.05' },
@@ -98,16 +99,32 @@
       blink:    { clip: 'Face_Blink',      orbit: '0deg 75deg 105%',   exposure: '1.05' },
       cheer:    { clip: 'Gesture_Cheer',   orbit: '0deg 72deg 100%',   exposure: '1.14' },
       hug:      { clip: 'Emotion_Happy',   orbit: '0deg 78deg 98%',    exposure: '1.10' },
-      surprised:{ clip: 'Emotion_Surprised', orbit: '0deg 74deg 102%', exposure: '1.10' }
+      surprised:{ clip: 'Emotion_Surprised', orbit: '0deg 74deg 102%', exposure: '1.10' },
+      // Aksi baru Autonomous Daily Life System (memakai clip yang sudah ada di GLB).
+      wakeup:     { clip: 'Emotion_Surprised', orbit: '0deg 68deg 100%', exposure: '1.10' },
+      lookaround: { clip: 'Locomotion_Idle',   orbit: '-18deg 78deg 108%', exposure: '1.05' },
+      sing:       { clip: 'Gesture_Cheer',     orbit: '0deg 70deg 98%',  exposure: '1.12' },
+      daydream:   { clip: 'Emotion_Think',     orbit: '18deg 82deg 116%', exposure: '0.95' },
+      wait:       { clip: 'Locomotion_Idle',   orbit: '0deg 78deg 112%',  exposure: '1.02' }
     };
 
     window.setAction = function(name) {
       currentAction = name || 'idle';
       const cfg = ACTIONS[currentAction] || ACTIONS.idle;
+      if (lookTimer !== null) { clearInterval(lookTimer); lookTimer = null; }
       if (!mv || !customElements.get('model-viewer')) return;
       if (cfg.clip) mv.animationName = cfg.clip;
       if (cfg.orbit) mv.cameraOrbit = cfg.orbit;
       if (cfg.exposure) mv.exposure = cfg.exposure;
+      // "Melihat sekeliling": hanya mengubah camera-orbit model-viewer, bukan
+      // transform container WebGL, jadi tidak memicu glit/zoom sendiri.
+      if (currentAction === 'lookaround') {
+        let az = -18;
+        lookTimer = setInterval(() => {
+          az = az >= 18 ? -18 : az + 3;
+          mv.cameraOrbit = az.toFixed(0) + 'deg 78deg 108%';
+        }, 220);
+      }
     };
 
     window.setMood = function(mood) {

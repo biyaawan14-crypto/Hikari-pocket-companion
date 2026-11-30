@@ -18,6 +18,7 @@ object OverlayPrefs {
     private const val KEY_LAST_INTERACTION = "last_interaction"
     private const val KEY_CHARACTER_SCALE = "character_scale"
     private const val KEY_DEBUG_VISIBLE = "debug_visible"
+    private const val KEY_LAST_WAKE_DAY = "last_wake_day"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -85,4 +86,11 @@ object OverlayPrefs {
 
     fun isDebugVisible(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DEBUG_VISIBLE, false)
+
+    /** Hari dalam tahun terakhir kali Hikari "bangun tidur", supaya tidak berulang. */
+    fun getLastWakeDay(context: Context): Int = prefs(context).getInt(KEY_LAST_WAKE_DAY, -1)
+
+    fun setLastWakeDay(context: Context, dayOfYear: Int) {
+        prefs(context).edit().putInt(KEY_LAST_WAKE_DAY, dayOfYear).apply()
+    }
 }

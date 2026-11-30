@@ -1,6 +1,6 @@
 # Status Progres
 
-Pembaruan: 2026-12-01 (batch food recognition + feeding)
+Pembaruan: 2026-12-01 (batch autonomous daily life system)
 
 ## Selesai
 
@@ -18,6 +18,7 @@ Pembaruan: 2026-12-01 (batch food recognition + feeding)
 - Notifikasi foreground service dengan aksi hentikan.
 - GitHub Actions workflow untuk build APK.
 - **Food Recognition & Feeding:** tombol `🍽️ Feed Hikari` di MainActivity dan HUD; ambil foto via kamera (FileProvider) atau pilih dari galeri; analisis dengan ML Kit Image Labeling lokal (bundled) atau AI eksternal opsional yang **hanya dikirim setelah konfirmasi**; marker kategori (donat, pizza, sayur, buah, nasi, roti, daging, dessert, minuman, makanan umum); respons + ekspresi 3D per makanan; animasi `eat` lalu ekspresi reaksi; `NeedsSystem.feed()` menambah Hunger/Fun/Mood/Affection; riwayat dan koleksi favorit tersimpan di SharedPreferences; integrasi penuh dengan `EmotionEngine` + `NeedsSystem`.
+- **Autonomous Daily Life System + Behavior Scheduler:** `BehaviorScheduler` memilih aktivitas mandiri dari kebutuhan (Hunger/Fun/Energy), jadwal waktu, dan suasana hati. Aktivitas baru: bangun tidur, mengantuk, tidur, bermain, duduk santai, melihat sekeliling, menari, bernyanyi, melamun, membaca, menunggu pengguna, menyapa pengguna. Tiap keputusan punya `cause` (penyebab), `durationMs` (durasi), `transition` (aksi 3D), `result` (efek kebutuhan), dan flag `speak`; semuanya terlihat di debug panel (long-press HUD). Anti-pengulangan memakai riwayat 4 aktivitas terakhir + cooldown per aktivitas. Jadwal tidur 22.00–04.59; "bangun tidur" dipicu sekali sehari saat fase pagi. Perubahan fase waktu (pagi/siang/sore/malam) memicu reaksi otomatis. Aktivitas mandiri berhenti saat pengguna mengajak bicara. Gerbang `shouldSpeak()` mencegah Hikari terus-menerus mengganggu (jeda minimum 25 detik, diam saat malam, dan sebagian aktivitas memang tanpa bubble).
 
 ## Catatan
 

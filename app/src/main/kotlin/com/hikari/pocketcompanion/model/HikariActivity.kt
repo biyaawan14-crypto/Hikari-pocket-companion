@@ -2,7 +2,7 @@ package com.hikari.pocketcompanion.model
 
 /**
  * Daftar aktivitas yang bisa dilakukan Hikari.
- * Durasi dipakai oleh ActivityBrain/OverlayService untuk berpindah otomatis.
+ * Durasi dipakai oleh BehaviorScheduler/OverlayService untuk berpindah otomatis.
  */
 enum class HikariActivity(val label: String, val durationMs: Long) {
     IDLE("diam", 6_000L),
@@ -19,5 +19,14 @@ enum class HikariActivity(val label: String, val durationMs: Long) {
     EXERCISE("olahraga", 8_000L),
     THINK("pikir", 7_000L),
     TALK("ngobrol", 6_000L),
-    JUMP("lompat", 1_200L)
+    JUMP("lompat", 1_200L),
+
+    // Autonomous Daily Life System
+    WAKE_UP("bangun tidur", 4_500L),
+    SLEEPY("mengantuk", 5_000L),
+    LOOK_AROUND("lihat sekeliling", 5_500L),
+    SING("bern yanyi", 6_500L),
+    DAYDREAM("melamun", 7_500L),
+    WAIT("menunggu", 10_000L),
+    GREET("menyapa", 3_500L)
 }

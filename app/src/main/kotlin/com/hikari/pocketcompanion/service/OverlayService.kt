@@ -41,6 +41,7 @@ import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.ui.FoodActivity
+import com.hikari.pocketcompanion.engine.BehaviorScheduler
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.NeedsSystem
 import com.hikari.pocketcompanion.model.FoodCategory
@@ -89,6 +90,7 @@ class OverlayService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val brain = RuleBasedBrain()
     private val activityBrain = ActivityBrain()
+    private val behaviorScheduler = BehaviorScheduler()
     private val history = mutableListOf<CompanionMessage>()
     private val random = Random.Default
 
@@ -107,6 +109,12 @@ class OverlayService : Service() {
     private var currentActivity = HikariActivity.IDLE
     private var activityEndsAt = 0L
     private var activityFrame = 0
+
+    // Autonomous Daily Life System
+    private var lastBubbleAt = 0L
+    private var lastUserTalkAt = 0L
+    private var debugCause = "-"
+    private var debugResult = "-"
 
     private var isWalking = false
     private var walkDirection = 1 // 1 = kanan, -1 = kiri
@@ -289,6 +297,24 @@ class OverlayService : Service() {
         startAutoWalk()
         startBlinkLoop()
         startActivityLoop()
+        checkMorningWakeUp()
+    }
+
+    /** Seed fase waktu dan jadwalkan "bangun tidur" sekali sehari bila start saat pagi. */
+    private fun checkMorningWakeUp() {
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        behaviorScheduler.seedPhase(hour)
+        if (behaviorScheduler.phase(hour) != BehaviorScheduler.TimePhase.MORNING) return
+        if (OverlayPrefs.getLastWakeDay(this) == cal.get(Calendar.DAY_OF_YEAR)) return
+
+        OverlayPrefs.setLastWakeDay(this, cal.get(Calendar.DAY_OF_YEAR))
+        serviceScope.launch {
+            delay(900L)
+            if (characterView != null && currentActivity != HikariActivity.TALK) {
+                applyDecision(behaviorScheduler.wakeUpDecision(stats, hour), manual = false)
+            }
+        }
     }
 
     private fun characterContainer(): View? =
@@ -424,7 +450,8 @@ class OverlayService : Service() {
 
         shuffle.setOnClickListener {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            enterActivity(activityBrain.choose(stats, currentActivity, hour), manual = true)
+            val decision = behaviorScheduler.decide(stats, hour, System.currentTimeMillis())
+            applyDecision(decision.copy(speak = true), manual = true)
         }
 
         resetSize.setOnClickListener {
@@ -676,7 +703,9 @@ class OverlayService : Service() {
                 ) { raw ->
                     val diag = raw?.trim('"')?.replace("\\", "") ?: "-"
                     val size = String.format(Locale.US, "%.2f", characterScale)
-                    label.text = "$diag | size=${size}x | act=${currentActivity.name}"
+                    label.text =
+                        "$diag | size=${size}x | act=${currentActivity.name}\n" +
+                        "why=$debugCause\nresult=$debugResult"
                 }
             }
         }
@@ -684,6 +713,10 @@ class OverlayService : Service() {
 
     private fun handleUserMessage(text: String) {
         history.add(CompanionMessage(text, MessageSender.USER))
+        // Pengguna mengajak bicara: hentikan aktivitas mandiri apa pun dan dengarkan.
+        val now = System.currentTimeMillis()
+        lastUserTalkAt = now
+        behaviorScheduler.noteUserTalk(now)
         enterActivity(HikariActivity.TALK, manual = true)
         showBubble("...", durationMs = 1_500)
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
@@ -766,7 +799,26 @@ class OverlayService : Service() {
             while (isActive) {
                 delay(60_000)
                 applyPeriodicDecay()
-                maybeSpontaneous()
+
+                val now = System.currentTimeMillis()
+                val cal = Calendar.getInstance()
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                var justReactedToTime = false
+                // Reaksi terhadap perubahan waktu, tapi jangan potong pembicaraan pengguna.
+                if (currentActivity != HikariActivity.TALK && now - lastUserTalkAt > 15_000L) {
+                    val decision = behaviorScheduler.detectPhaseChange(hour, stats, now)
+                    if (decision != null) {
+                        if (decision.activity == HikariActivity.WAKE_UP) {
+                            OverlayPrefs.setLastWakeDay(
+                                this@OverlayService,
+                                cal.get(Calendar.DAY_OF_YEAR)
+                            )
+                        }
+                        applyDecision(decision, manual = false)
+                        justReactedToTime = true
+                    }
+                }
+                if (!justReactedToTime) maybeSpontaneous()
             }
         }
     }
@@ -878,7 +930,10 @@ class OverlayService : Service() {
             idleMinutes > 10 -> 35
             else -> 15
         }
-        if (random.nextInt(100) < chance) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (random.nextInt(100) < chance &&
+            behaviorScheduler.shouldSpeak(now, lastBubbleAt, hour)
+        ) {
             val line = brain.spontaneousLine(stats)
             showBubble(line)
             OverlayPrefs.saveLastMessage(this, line)
@@ -887,6 +942,7 @@ class OverlayService : Service() {
 
     private fun showBubble(text: String, durationMs: Long = 3_200) {
         val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
+        lastBubbleAt = System.currentTimeMillis()
         bubble.text = text
         bubble.visibility = View.VISIBLE
         bubbleJob?.cancel()
@@ -918,23 +974,12 @@ class OverlayService : Service() {
         else -> "idle"
     }
 
-    private fun visualFor(activity: HikariActivity): String = when (activity) {
-        HikariActivity.IDLE -> expressionFor(stats.dominantMood())
-        HikariActivity.WALK -> "walk"
-        HikariActivity.EAT -> "eat"
-        HikariActivity.DRINK -> "drink"
-        HikariActivity.SLEEP -> "sleep"
-        HikariActivity.PLAY -> "play"
-        HikariActivity.DANCE -> "dance"
-        HikariActivity.READ -> "read"
-        HikariActivity.SIT -> "sit"
-        HikariActivity.WAVE -> "wave"
-        HikariActivity.CLEAN -> "clean"
-        HikariActivity.EXERCISE -> "exercise"
-        HikariActivity.THINK -> "think"
-        HikariActivity.TALK -> "talk"
-        HikariActivity.JUMP -> "jump"
-    }
+    private fun visualFor(activity: HikariActivity): String =
+        if (activity == HikariActivity.IDLE) {
+            expressionFor(stats.dominantMood())
+        } else {
+            behaviorScheduler.transitionFor(activity)
+        }
 
     private fun restoreExpression(force: Boolean = false) {
         if (!force && System.currentTimeMillis() < expressionLockUntil) return
@@ -948,8 +993,9 @@ class OverlayService : Service() {
                 delay(120)
                 if (characterView == null) continue
                 if (System.currentTimeMillis() >= activityEndsAt) {
+                    val now = System.currentTimeMillis()
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                    enterActivity(activityBrain.choose(stats, currentActivity, hour), manual = false)
+                    applyDecision(behaviorScheduler.decide(stats, hour, now), manual = false)
                     continue
                 }
                 advanceActivityFrame()
@@ -957,18 +1003,45 @@ class OverlayService : Service() {
         }
     }
 
+    /** Entry point untuk aksi manual (tombol HUD, chat, makan, dan sejenisnya). */
     private fun enterActivity(activity: HikariActivity, manual: Boolean) {
-        expressionLockUntil = 0L
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        applyDecision(behaviorScheduler.decisionFor(activity, stats, hour), manual = manual)
+    }
+
+    /**
+     * Satu tempat menerapkan keputusan scheduler: durasi, efek kebutuhan, aksi 3D,
+     * bubble transisi, dan pencatatan anti-pengulangan.
+     */
+    private fun applyDecision(decision: BehaviorScheduler.Decision, manual: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        val activity = decision.activity
+
+        // Ekspresi sementara (misal reaksi makan) tidak boleh ditimpa aktivitas otomatis.
+        if (manual) expressionLockUntil = 0L
+
         currentActivity = activity
-        activityEndsAt = System.currentTimeMillis() + activity.durationMs
+        activityEndsAt = nowMs + decision.durationMs
         activityFrame = 0
-        OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
+        debugCause = decision.cause
+        debugResult = decision.result
+
+        behaviorScheduler.note(activity, nowMs)
         stats = activityBrain.effects(activity, stats)
+        if (manual || activity == HikariActivity.EAT ||
+            activity == HikariActivity.GREET || activity == HikariActivity.WAKE_UP
+        ) {
+            OverlayPrefs.saveLastInteraction(this, nowMs)
+        }
         saveStats()
 
         if (activity == HikariActivity.WALK) startAutoWalk() else stopAutoWalk()
 
-        if (activity != HikariActivity.IDLE || manual) showBubble(lineFor(activity))
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val maySpeak = manual || activity == HikariActivity.WAKE_UP ||
+            (decision.speak && behaviorScheduler.shouldSpeak(nowMs, lastBubbleAt, hour))
+        if (maySpeak) showBubble(lineFor(activity))
+
         updateUi()
     }
 
@@ -981,11 +1054,14 @@ class OverlayService : Service() {
         if (!use3DFallback) return
         val character = characterContainer() ?: return
         val (bob, tilt) = when (currentActivity) {
-            HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ -> 0f to 0f
+            HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ,
+            HikariActivity.SLEEPY, HikariActivity.DAYDREAM, HikariActivity.WAIT -> 0f to 0f
             HikariActivity.DANCE -> 3f to sin(activityFrame * 0.3).toFloat() * 8f
-            HikariActivity.WAVE -> 2f to sin(activityFrame * 0.35).toFloat() * 5f
+            HikariActivity.WAVE, HikariActivity.GREET -> 2f to sin(activityFrame * 0.35).toFloat() * 5f
             HikariActivity.EXERCISE -> 3f to sin(activityFrame * 0.4).toFloat() * 4f
-            HikariActivity.JUMP -> 2f to 0f
+            HikariActivity.JUMP, HikariActivity.WAKE_UP -> 2f to 0f
+            HikariActivity.LOOK_AROUND -> 1f to sin(activityFrame * 0.10).toFloat() * 3f
+            HikariActivity.SING -> 2f to sin(activityFrame * 0.22).toFloat() * 3f
             else -> 2f to sin(activityFrame * 0.18).toFloat() * 1.5f
         }
         character.translationY = sin(activityFrame * 0.25).toFloat() * bob
@@ -1008,6 +1084,15 @@ class OverlayService : Service() {
         HikariActivity.THINK -> pick("Hmm... mikir dulu...", "Aku lagi mikir sesuatu.")
         HikariActivity.TALK -> pick("Aku dengerin kamu~", "Ceritain dong!")
         HikariActivity.JUMP -> pick("Hop!~", "Weeee~!")
+
+        // Autonomous Daily Life System
+        HikariActivity.WAKE_UP -> pick("Wah, pagi sudah~ Aku bangun!", "Zzz... eh, sudah bangun nih ☀️")
+        HikariActivity.SLEEPY -> pick("Kantuk... sebentar ya 😴", "Mataku berat nih...")
+        HikariActivity.LOOK_AROUND -> pick("Hmm, ada apa ya di sekitar?", "Aku lihat-lihat dulu~")
+        HikariActivity.SING -> pick("Lalala~ 🎵", "Lagu apa ya yang enak...")
+        HikariActivity.DAYDREAM -> pick("...Hikari melamun sebentar~", "Bayanganku kemana ya...")
+        HikariActivity.WAIT -> pick("Aku tunggu kamu di sini~", "Santai dulu, aku menunggu.")
+        HikariActivity.GREET -> pick("Halo! Senang ketemu kamu~ 👋", "Hai hai~!")
     }
 
     private fun pick(vararg lines: String): String = lines[random.nextInt(lines.size)]
@@ -1016,7 +1101,8 @@ class OverlayService : Service() {
         "walk" -> R.drawable.hikari_walk1
         "eat" -> R.drawable.hikari_eat
         "drink" -> R.drawable.hikari_drink
-        "sleep", "sleepy" -> R.drawable.hikari_sleep
+        "sleep" -> R.drawable.hikari_sleep
+        "sleepy" -> R.drawable.hikari_sleepy
         "play", "happy" -> R.drawable.hikari_happy
         "dance" -> R.drawable.hikari_dance
         "read" -> R.drawable.hikari_read
@@ -1028,6 +1114,10 @@ class OverlayService : Service() {
         "talk" -> R.drawable.hikari_talk
         "jump" -> R.drawable.hikari_jump
         "hungry" -> R.drawable.hikari_hungry
+        "wakeup" -> R.drawable.hikari_happy
+        "lookaround", "wait" -> R.drawable.hikari_idle
+        "sing" -> R.drawable.hikari_happy
+        "daydream" -> R.drawable.hikari_think
         else -> R.drawable.hikari_idle
     }
 

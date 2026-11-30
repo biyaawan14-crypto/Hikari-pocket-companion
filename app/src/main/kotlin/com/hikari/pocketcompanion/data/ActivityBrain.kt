@@ -14,6 +14,11 @@ import kotlin.random.Random
  */
 class ActivityBrain(private val random: Random = Random.Default) {
 
+    /**
+     * Pemilih lama. Dipertahankan untuk kompatibilitas; untuk perilaku mandiri
+     * pakai [com.hikari.pocketcompanion.engine.BehaviorScheduler.decide].
+     */
+    @Deprecated("Gunakan BehaviorScheduler.decide")
     fun choose(stats: CharacterStats, last: HikariActivity, hour: Int): HikariActivity {
         val urgent = mutableListOf<HikariActivity>()
         if (stats.energy < 22) urgent += HikariActivity.SLEEP
@@ -48,6 +53,10 @@ class ActivityBrain(private val random: Random = Random.Default) {
         return pool.random(random)
     }
 
+    /**
+     * Efek kebutuhan untuk setiap aktivitas. Dipanggil oleh OverlayService setelah
+     * BehaviorScheduler memilih/menentukan aktivitas, jadi hasil tiap aktivitas jelas.
+     */
     fun effects(activity: HikariActivity, stats: CharacterStats): CharacterStats = when (activity) {
         HikariActivity.IDLE -> stats.copy(funLevel = stats.funLevel + 1)
         HikariActivity.WALK -> stats.copy(funLevel = stats.funLevel + 5, energy = stats.energy - 3)
@@ -83,5 +92,18 @@ class ActivityBrain(private val random: Random = Random.Default) {
             funLevel = stats.funLevel + 6, affection = stats.affection + 3, mood = stats.mood + 4
         )
         HikariActivity.JUMP -> stats.copy(funLevel = stats.funLevel + 4, energy = stats.energy - 2)
+
+        // Autonomous Daily Life System
+        HikariActivity.WAKE_UP -> stats.copy(
+            energy = stats.energy + 14, mood = stats.mood + 6, hunger = stats.hunger - 2
+        )
+        HikariActivity.SLEEPY -> stats.copy(energy = stats.energy - 2, mood = stats.mood - 1)
+        HikariActivity.LOOK_AROUND -> stats.copy(funLevel = stats.funLevel + 3, energy = stats.energy - 1)
+        HikariActivity.SING -> stats.copy(
+            funLevel = stats.funLevel + 10, mood = stats.mood + 8, energy = stats.energy - 3
+        )
+        HikariActivity.DAYDREAM -> stats.copy(funLevel = stats.funLevel + 3, mood = stats.mood + 2)
+        HikariActivity.WAIT -> stats.copy(funLevel = stats.funLevel - 1, affection = stats.affection + 1)
+        HikariActivity.GREET -> stats.copy(affection = stats.affection + 5, mood = stats.mood + 5)
     }.clamped()
 }

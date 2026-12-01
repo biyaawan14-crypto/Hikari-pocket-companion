@@ -27,7 +27,8 @@ exec llama-server \
   --alias qwen3 \
   --host 127.0.0.1 \
   --port 8080 \
-  -c 2048 \
-  -t 4 \
+  -c 1024 \
+  -t 6 \
+  -fa on \
   --reasoning off \
   --no-ui

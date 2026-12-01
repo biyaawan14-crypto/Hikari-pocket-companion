@@ -79,6 +79,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -130,6 +131,15 @@ class OverlayService : Service() {
         private const val SCREEN_COMMENT_GAP_MS = 30_000L
         private const val USER_TALK_QUIET_MS = 20_000L
 
+        /** Batas total menunggu AI; lewat ini balasan lokal dipertahankan. */
+        private const val AI_STREAM_TIMEOUT_MS = 20_000L
+
+        /** Jeda minimum antar-update bubble saat streaming. */
+        private const val BUBBLE_STREAM_REFRESH_MS = 90L
+
+        /** Simpan 12 pesan terakhir; client hanya mengirim 6 ke AI. */
+        private const val HISTORY_LIMIT = 12
+
         @Volatile
         var isRunning: Boolean = false
             private set
@@ -162,6 +172,7 @@ class OverlayService : Service() {
     private var walkJob: Job? = null
     private var blinkJob: Job? = null
     private var bubbleJob: Job? = null
+    private var chatReplyJob: Job? = null
     private var activityJob: Job? = null
     private var screenJob: Job? = null
 
@@ -1068,53 +1079,96 @@ class OverlayService : Service() {
 
     private fun handleUserMessage(text: String, speakReply: Boolean = false) {
         history.add(CompanionMessage(text, MessageSender.USER))
+        trimHistory()
+
         // Pengguna mengajak bicara: hentikan aktivitas mandiri apa pun dan dengarkan.
         val now = System.currentTimeMillis()
         lastUserTalkAt = now
         behaviorScheduler.noteUserTalk(now)
-
-        // Cek perintah lokal dulu supaya "makan" tidak terselipi animasi TALK.
-        val command = hybridBrain.peekCommand(text)
-        enterActivity(command?.activity ?: HikariActivity.TALK, manual = true)
-        showBubble(if (command == null) "..." else "Oke~", durationMs = 1_500)
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
 
-        serviceScope.launch {
-            val response = hybridBrain.respond(text, history.toList(), stats)
-            history.add(CompanionMessage(response.text, MessageSender.HIKARI))
+        // 1) Perintah lokal: instan, offline, TIDAK pernah dikirim ke AI.
+        val command = hybridBrain.command(text, stats)
+        if (command != null) {
+            chatReplyJob?.cancel()
+            enterActivity(command.activity ?: HikariActivity.TALK, manual = true)
+            applyBrainSideEffects(command.intent)
+            finishChatReply(command, speakReply)
+            return
+        }
 
-            applyBrainSideEffects(response.intent)
+        // 2) Obrolan bebas: balasan lokal langsung tampil supaya bubble tidak "ngingat".
+        chatReplyJob?.cancel()
+        enterActivity(HikariActivity.TALK, manual = true)
 
-            // Perintah lokal sudah dijalankan sebelum animasi "..." — jangan hitung dua kali.
-            val alreadyApplied = response.activity != null && response.activity == command?.activity
-            if (!alreadyApplied) {
-                response.activity?.let { activity ->
-                    val decision = behaviorScheduler
-                        .decisionFor(activity, stats, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
-                        .copy(cause = response.cause, result = response.result, speak = false)
-                    applyDecision(decision, manual = true)
+        val contextSnapshot = history.toList()
+        chatReplyJob = serviceScope.launch {
+            // serviceScope memakai Main.immediate; rule-based tidak melakukan I/O,
+            // jadi bubble terisi pada frame yang sama (tanpa jeda).
+            val localReply = hybridBrain.localReply(text, contextSnapshot, stats)
+            showBubble(localReply.text, durationMs = 9_000)
+            updateChatStatus("💭 ${localReply.text}")
+
+            if (!hybridBrain.isAiConfigured()) {
+                finishChatReply(localReply, speakReply)
+                return@launch
+            }
+
+            // 3) AI menyusul. Bubble diganti bertahap saat token pertama datang.
+            val streamed = StringBuilder()
+            var lastRefresh = 0L
+
+            val aiReply = withTimeoutOrNull(AI_STREAM_TIMEOUT_MS) {
+                hybridBrain.streamChat(contextSnapshot, stats) { delta ->
+                    streamed.append(delta)
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastRefresh >= BUBBLE_STREAM_REFRESH_MS) {
+                        lastRefresh = nowMs
+                        val partial = streamed.toString()
+                        updateBubbleText(partial)
+                        updateChatStatus("🤖 $partial")
+                    }
                 }
             }
 
-            showBubble(response.text, durationMs = 9_000)
-            OverlayPrefs.saveLastMessage(this@OverlayService, response.text)
-            val statusIcon = if (response.source.startsWith("AI")) "🤖" else "💬"
-            updateChatStatus("$statusIcon ${response.text}")
-            debugCause = response.cause
-            debugResult = response.result
-
-            val expression = response.expression
-                ?: EmotionEngine.toneForSpeech(response.text, stats).expression
-            showTemporaryExpression(expression, 6_000L)
-            if (speakReply) {
-                ensureOverlayVoice()
-                val tone = EmotionEngine.toneForSpeech(response.text, stats)
-                    .copy(expression = expression)
-                voiceEngine.speak(response.text, tone)
+            if (aiReply != null) {
+                finishChatReply(aiReply, speakReply)
+            } else {
+                // AI lambat/gagal: pertahankan balasan lokal yang sudah tampil.
+                updateChatStatus("💭 ${localReply.text}")
+                finishChatReply(localReply, speakReply)
             }
-            saveStats()
-            updateUi()
         }
+    }
+
+    /** Simpan balasan final ke riwayat, bubble, TTS, dan debug panel. */
+    private fun finishChatReply(reply: HybridBrain.Reply, speakReply: Boolean) {
+        history.add(CompanionMessage(reply.text, MessageSender.HIKARI))
+        trimHistory()
+
+        showBubble(reply.text, durationMs = 9_000)
+        OverlayPrefs.saveLastMessage(this, reply.text)
+        val statusIcon = if (reply.source.startsWith("AI")) "🤖" else "💬"
+        updateChatStatus("$statusIcon ${reply.text}")
+        debugCause = reply.cause
+        debugResult = reply.result
+
+        val expression = reply.expression
+            ?: EmotionEngine.toneForSpeech(reply.text, stats).expression
+        showTemporaryExpression(expression, 6_000L)
+
+        if (speakReply) {
+            ensureOverlayVoice()
+            val tone = EmotionEngine.toneForSpeech(reply.text, stats)
+                .copy(expression = expression)
+            voiceEngine.speak(reply.text, tone)
+        }
+        saveStats()
+        updateUi()
+    }
+
+    private fun trimHistory() {
+        while (history.size > HISTORY_LIMIT) history.removeAt(0)
     }
 
     /** Efek samping perintah yang menyentuh preferensi/service, bukan animasi 3D. */
@@ -1530,6 +1584,16 @@ class OverlayService : Service() {
             delay(durationMs)
             bubble.visibility = View.GONE
         }
+    }
+
+    /** Perbarui bubble tanpa memulai timer sembunyi (dipakai saat streaming). */
+    private fun updateBubbleText(text: String) {
+        val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
+        if (text.isBlank()) return
+        lastBubbleAt = System.currentTimeMillis()
+        bubbleJob?.cancel()
+        bubble.text = text
+        bubble.visibility = View.VISIBLE
     }
 
     private fun updateUi() {

@@ -5,9 +5,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -17,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.HybridBrain
+import com.hikari.pocketcompanion.data.QwenChatClient
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.SpeechInputEngine
 import com.hikari.pocketcompanion.engine.VoiceEngine
@@ -45,6 +50,8 @@ class VoiceActivity : AppCompatActivity() {
     private lateinit var labelVolume: TextView
     private lateinit var labelSpeed: TextView
     private lateinit var aiSwitch: Switch
+    private lateinit var aiProvider: Spinner
+    private lateinit var aiModel: EditText
     private lateinit var aiEndpoint: EditText
     private lateinit var aiApiKey: EditText
     private lateinit var aiStatus: TextView
@@ -200,14 +207,58 @@ class VoiceActivity : AppCompatActivity() {
      */
     private fun setupAiSettings() {
         aiSwitch = findViewById(R.id.switchExternalAi)
+        aiProvider = findViewById(R.id.spinnerAiProvider)
+        aiModel = findViewById(R.id.editAiModel)
         aiEndpoint = findViewById(R.id.editAiEndpoint)
         aiApiKey = findViewById(R.id.editAiApiKey)
         aiStatus = findViewById(R.id.aiStatus)
 
+        val providers = QwenChatClient.PROVIDERS
+        aiProvider.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            providers.map { it.label }
+        ).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        val currentId = OverlayPrefs.getAiProvider(this)
+        aiProvider.setSelection(
+            providers.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        )
+        aiProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: View?,
+                position: Int,
+                id: Long
+            ) {
+                renderAiStatus()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+
+        aiModel.setText(OverlayPrefs.getAiModel(this))
         aiEndpoint.setText(OverlayPrefs.getAiEndpoint(this))
         aiApiKey.setText(OverlayPrefs.getAiApiKey(this))
         aiSwitch.isChecked = OverlayPrefs.isExternalAiEnabled(this)
         renderAiStatus()
+
+        findViewById<Button>(R.id.btnApplyAiProvider).setOnClickListener {
+            val provider = providers[aiProvider.selectedItemPosition]
+            OverlayPrefs.setAiProvider(this, provider.id)
+            aiEndpoint.setText(provider.endpoint)
+            aiModel.setText(provider.model)
+            OverlayPrefs.setAiEndpoint(this, provider.endpoint)
+            OverlayPrefs.setAiModel(this, provider.model)
+
+            // Provider cloud mengirim teks keluar perangkat: matikan dulu,
+            // pengguna harus mengaktifkan sakelar lagi untuk memberi izin.
+            if (provider.id != "local") {
+                aiSwitch.isChecked = false
+            }
+            renderAiStatus()
+        }
 
         aiSwitch.setOnCheckedChangeListener { _, checked ->
             if (!checked) {
@@ -218,7 +269,7 @@ class VoiceActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Aktifkan AI eksternal?")
                 .setMessage(
-                    "Hikari akan mengirim teks obrolan bebas ke endpoint yang kamu simpan. " +
+                    "Hikari akan mengirim teks obrolan bebas ke provider yang kamu pilih. " +
                         "Perintah seperti makan/minum/tidur tetap diproses di perangkat. " +
                         "Audio, foto, dan layar TIDAK pernah dikirim."
                 )
@@ -240,20 +291,38 @@ class VoiceActivity : AppCompatActivity() {
     }
 
     private fun saveAiSettings(silent: Boolean) {
+        val providers = QwenChatClient.PROVIDERS
+        val provider = providers.getOrNull(aiProvider.selectedItemPosition) ?: providers.first()
         val endpoint = aiEndpoint.text.toString().trim()
         val key = aiApiKey.text.toString().trim()
+        val model = aiModel.text.toString().trim()
+
+        OverlayPrefs.setAiProvider(this, provider.id)
         OverlayPrefs.setAiEndpoint(this, endpoint)
         OverlayPrefs.setAiApiKey(this, key)
+        OverlayPrefs.setAiModel(this, model)
         if (!silent) renderAiStatus()
     }
 
     private fun renderAiStatus() {
-        aiStatus.text = if (!OverlayPrefs.isExternalAiEnabled(this)) {
-            "AI eksternal: MATI. Hikari memakai otak lokal + perintah offline."
-        } else if (OverlayPrefs.getAiEndpoint(this).isBlank()) {
-            "AI eksternal: AKTIF, tapi endpoint masih kosong. Isi dulu ya~"
-        } else {
-            "AI eksternal: AKTIF (teks obrolan dikirim ke endpoint kamu)."
+        val providers = QwenChatClient.PROVIDERS
+        val provider = providers.getOrNull(aiProvider.selectedItemPosition) ?: providers.first()
+        val model = aiModel.text?.toString()?.trim().orEmpty()
+        val modelLabel = if (model.isBlank()) "default server" else model
+
+        aiStatus.text = when {
+            !OverlayPrefs.isExternalAiEnabled(this) ->
+                if (provider.id == "local") {
+                    "AI eksternal: MATI. Hikari memakai otak lokal + perintah offline."
+                } else {
+                    "AI eksternal: MATI (${provider.label}). Aktifkan sakelar di atas " +
+                        "untuk mengirim obrolan ke provider cloud."
+                }
+            OverlayPrefs.getAiEndpoint(this).isBlank() ->
+                "AI eksternal: AKTIF, tapi endpoint masih kosong. Pilih provider lalu isi endpoint."
+            else ->
+                "AI eksternal: AKTIF • ${provider.label} • $modelLabel\n" +
+                    "Obrolan dikirim sebagai teks; perintah tetap offline."
         }
     }
 

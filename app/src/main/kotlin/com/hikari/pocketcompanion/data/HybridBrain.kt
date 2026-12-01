@@ -7,17 +7,17 @@ import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.HikariActivity
 import com.hikari.pocketcompanion.util.OverlayPrefs
-import org.json.JSONObject
 
 /**
  * Otak hybrid Hikari.
  *
  * Urutan keputusan:
- * 1. Perintah eksplisit → CommandRouter (offline, instan, aman).
- * 2. Obrolan bebas → AI eksternal HANYA bila pengguna mengaktifkan & mengisi endpoint.
- * 3. AI gagal / mati → RuleBasedBrain lokal supaya Hikari tetap merespons.
+ * 1. Perintah eksplisit → CommandRouter (offline, instan, TANPA request AI).
+ * 2. Obrolan bebas → balasan lokal instan + AI eksternal (streaming) menyusul.
+ * 3. AI gagal / lambat / mati → balasan lokal dipertahankan.
  *
- * AI eksternal tidak pernah mengakses kamera, mikrofon, layar, atau izin sensitif.
+ * AI eksternal hanya menerima teks obrolan. Tidak pernah kamera, mikrofon,
+ * foto, atau isi layar.
  */
 class HybridBrain(
     context: Context,
@@ -41,16 +41,10 @@ class HybridBrain(
         }
     }
 
-    /** Dipanggil sebelum animasi TALK agar perintah lokal tidak tertimpa. */
-    fun peekCommand(text: String): CommandResult? = router.route(text)
-
-    suspend fun respond(
-        text: String,
-        history: List<CompanionMessage>,
-        stats: CharacterStats
-    ): Reply {
+    /** Perintah lokal. Null berarti ini obrolan bebas. */
+    fun command(text: String, stats: CharacterStats? = null): Reply? =
         router.route(text, stats)?.let { command ->
-            return Reply(
+            Reply(
                 text = command.reply,
                 activity = command.activity,
                 expression = command.expression,
@@ -61,69 +55,99 @@ class HybridBrain(
             )
         }
 
-        if (!OverlayPrefs.isExternalAiEnabled(appContext)) return localReply(text, history, stats)
+    /** Dipanggil sebelum animasi TALK agar perintah lokal tidak tertimpa. */
+    fun peekCommand(text: String): CommandResult? = router.route(text)
 
-        val endpoint = OverlayPrefs.getAiEndpoint(appContext).trim()
-        if (endpoint.isBlank()) {
-            return localReply(text, history, stats).copy(
-                result = "AI eksternal aktif tapi endpoint masih kosong"
-            )
-        }
+    /** AI eksternal siap dipakai? Butuh saklar aktif + endpoint terisi. */
+    fun isAiConfigured(): Boolean =
+        OverlayPrefs.isExternalAiEnabled(appContext) &&
+            OverlayPrefs.getAiEndpoint(appContext).isNotBlank()
+
+    fun providerLabel(): String {
+        val id = OverlayPrefs.getAiProvider(appContext)
+        return QwenChatClient.providerFor(id)?.label ?: "AI eksternal"
+    }
+
+    /** Balasan lokal yang langsung tampil, sebelum AI menjawab. */
+    suspend fun localReply(
+        text: String,
+        history: List<CompanionMessage>,
+        stats: CharacterStats,
+        cause: String = "otak lokal"
+    ): Reply = Reply(
+        text = local.reply(text, history, stats),
+        cause = cause,
+        result = "balasan rule-based (instan)",
+        source = "lokal"
+    )
+
+    /**
+     * Streaming obrolan bebas. Mengembalikan null bila AI tidak dipakai/gagal,
+     * supaya pemanggil mempertahankan balasan lokal yang sudah tampil.
+     */
+    suspend fun streamChat(
+        history: List<CompanionMessage>,
+        stats: CharacterStats,
+        onDelta: (String) -> Unit
+    ): Reply? {
+        if (!isAiConfigured()) return null
 
         return try {
-            val raw = client.replyStructured(
+            val answer = client.streamReply(
                 history = history,
-                endpoint = endpoint,
+                endpoint = OverlayPrefs.getAiEndpoint(appContext),
                 apiKey = OverlayPrefs.getAiApiKey(appContext),
-                stats = stats
+                model = OverlayPrefs.getAiModel(appContext),
+                stats = stats,
+                readTimeoutMs = 8_000,
+                onDelta = onDelta
             )
-            val json = JSONObject(extractJson(raw))
+            if (answer.isBlank()) {
+                null
+            } else {
+                Reply(
+                    text = answer,
+                    cause = "AI eksternal (${providerLabel()})",
+                    result = "balasan streaming dari AI",
+                    source = "AI eksternal"
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
 
-            val aiText = safeText(json.optString("reply", "").ifBlank { raw })
-            val activity = CommandRouter.activityFromName(json.optString("activity", "NONE"))
-            val confidence = json.optDouble("confidence", 0.0).toFloat().coerceIn(0f, 1f)
-            val confidenceLabel = "%.0f".format(confidence * 100)
-            val safeActivity = activity?.takeIf { confidence >= 0.55f }
-            val expression = CommandRouter.sanitizeExpression(json.optString("expression", ""))
+    /** Versi non-streaming; dipakai VoiceActivity/ChatActivity. */
+    suspend fun respond(
+        text: String,
+        history: List<CompanionMessage>,
+        stats: CharacterStats
+    ): Reply {
+        command(text, stats)?.let { return it }
+        if (!isAiConfigured()) return localReply(text, history, stats)
 
+        return try {
+            val answer = client.reply(
+                history = history,
+                endpoint = OverlayPrefs.getAiEndpoint(appContext),
+                apiKey = OverlayPrefs.getAiApiKey(appContext),
+                model = OverlayPrefs.getAiModel(appContext),
+                readTimeoutMs = 20_000
+            )
             Reply(
-                text = aiText.ifBlank { local.reply(text, history, stats) },
-                activity = safeActivity,
-                expression = expression,
-                intent = Reply.INTENT_CHAT,
-                cause = "keputusan AI eksternal (keyakinan $confidenceLabel%)",
-                result = if (safeActivity != null) {
-                    "AI mengusulkan ${safeActivity.label}; validator menyetujui"
-                } else {
-                    "AI hanya mengembalikan balasan teks"
-                },
+                text = answer,
+                cause = "AI eksternal (${providerLabel()})",
+                result = "balasan AI non-streaming",
                 source = "AI eksternal"
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             localReply(text, history, stats).copy(
                 result = "AI eksternal gagal, pakai otak lokal: ${e.message ?: "coba lagi ya"}"
             )
         }
     }
-
-    private suspend fun localReply(
-        text: String,
-        history: List<CompanionMessage>,
-        stats: CharacterStats
-    ) = Reply(
-        text = local.reply(text, history, stats),
-        cause = "otak lokal",
-        result = "balasan rule-based",
-        source = "lokal"
-    )
-
-    /** Model kecil kadang membungkus JSON dalam kalimat; ambil objek pertamanya saja. */
-    private fun extractJson(raw: String): String {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
-        return if (start >= 0 && end > start) raw.substring(start, end + 1) else raw
-    }
-
-    private fun safeText(value: String): String =
-        value.trim().take(280).ifBlank { "Aku di sini~" }
 }

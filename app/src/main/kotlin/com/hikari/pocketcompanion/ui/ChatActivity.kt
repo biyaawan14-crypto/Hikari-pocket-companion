@@ -69,16 +69,17 @@ class ChatActivity : AppCompatActivity() {
                 val answer = qwen.reply(
                     history,
                     OverlayPrefs.getAiEndpoint(this@ChatActivity),
-                    OverlayPrefs.getAiApiKey(this@ChatActivity)
+                    OverlayPrefs.getAiApiKey(this@ChatActivity),
+                    OverlayPrefs.getAiModel(this@ChatActivity)
                 )
                 history.add(CompanionMessage(answer, MessageSender.HIKARI))
                 addMessage(answer, MessageSender.HIKARI)
-                connectionStatus.text = "Terhubung ke Qwen ✨"
+                connectionStatus.text = "Terhubung ke ${OverlayPrefs.getAiProvider(this@ChatActivity)} ✨"
             } catch (e: Exception) {
                 val errorMessage =
-                    "Belum bisa terhubung ke Qwen. Pastikan llama-server sedang berjalan di Termux."
+                    "Belum bisa terhubung ke AI. Cek provider, endpoint, model, dan API key di ⚙."
                 addMessage(errorMessage, MessageSender.HIKARI)
-                connectionStatus.text = "Qwen belum terhubung"
+                connectionStatus.text = "AI belum terhubung"
             } finally {
                 sendButton.isEnabled = true
             }

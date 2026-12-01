@@ -176,6 +176,53 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:text="Provider AI"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinnerAiProvider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Groq gratis dan paling cepat. Perintah tetap lokal; hanya obrolan yang dikirim."
+            android:textColor="#B3FFFFFF"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnApplyAiProvider"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="⚡ Isi endpoint &amp; model dari provider" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Model (kosongkan untuk llama-server lokal)"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/editAiModel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="openai/gpt-oss-20b"
+            android:imeOptions="actionDone"
+            android:inputType="text"
+            android:maxLines="1"
+            android:textColor="@color/white"
+            android:textColorHint="#B3FFFFFF"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
             android:text="Endpoint chat (OpenAI-compatible)"
             android:textSize="12sp" />
 

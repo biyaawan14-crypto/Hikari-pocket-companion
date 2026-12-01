@@ -31,6 +31,8 @@ object OverlayPrefs {
     private const val KEY_EXTERNAL_AI_ENABLED = "external_ai_enabled"
     private const val KEY_AI_ENDPOINT = "chat_ai_endpoint"
     private const val KEY_AI_API_KEY = "chat_ai_api_key"
+    private const val KEY_AI_MODEL = "chat_ai_model"
+    private const val KEY_AI_PROVIDER = "chat_ai_provider"
 
     // Screen Awareness System
     private const val KEY_SCREEN_AWARENESS_ENABLED = "screen_awareness_enabled"
@@ -156,6 +158,7 @@ object OverlayPrefs {
     /**
      * Default aktif untuk server LLM lokal di perangkat (llama-server Termux).
      * Perintah lokal tetap jalan; hanya obrolan bebas yang dikirim ke endpoint.
+     * Provider cloud (Groq/Gemini/OpenAI) meminta persetujuan ulang lewat sakelar.
      */
     fun isExternalAiEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_EXTERNAL_AI_ENABLED, true)
@@ -179,6 +182,22 @@ object OverlayPrefs {
 
     fun setAiApiKey(context: Context, apiKey: String) {
         prefs(context).edit().putString(KEY_AI_API_KEY, apiKey.trim()).apply()
+    }
+
+    /** Model OpenAI-compatible. Kosong = pakai default server (llama-server lokal). */
+    fun getAiModel(context: Context): String =
+        prefs(context).getString(KEY_AI_MODEL, "").orEmpty().trim()
+
+    fun setAiModel(context: Context, model: String) {
+        prefs(context).edit().putString(KEY_AI_MODEL, model.trim()).apply()
+    }
+
+    /** Preset provider: local / groq / gemini / openai / custom. */
+    fun getAiProvider(context: Context): String =
+        prefs(context).getString(KEY_AI_PROVIDER, "local").orEmpty().ifBlank { "local" }
+
+    fun setAiProvider(context: Context, providerId: String) {
+        prefs(context).edit().putString(KEY_AI_PROVIDER, providerId.trim()).apply()
     }
 
     // ---- Screen Awareness System ----

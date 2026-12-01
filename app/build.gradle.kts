@@ -11,8 +11,8 @@ android {
         applicationId = "com.hikari.pocketcompanion"
         minSdk = 31 // Android 12 - sesuai prioritas kompatibilitas
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.7.0"
+        versionCode = 10
+        versionName = "0.8.0"
 
         vectorDrawables {
             useSupportLibrary = true

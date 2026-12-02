@@ -75,8 +75,18 @@ class QwenChatClient {
         """.trimIndent()
 
         private const val HISTORY_LIMIT = 6
-        private const val MAX_TOKENS = 100
+
+        /** Batas token server lokal (tanpa reasoning panjang). */
+        private const val LOCAL_MAX_TOKENS = 160
+
+        /**
+         * Batas token cloud. Model reasoning seperti gpt-oss memakai sebagian
+         * budget ini untuk reasoning, jadi harus lebih longgar dari server lokal.
+         */
+        private const val CLOUD_MAX_COMPLETION_TOKENS = 512
+
         private const val CONNECT_TIMEOUT_MS = 6_000
+        private const val THINK_BLOCK = "(?is)<think.*?</think\\s*>"
     }
 
     /** Obrolan non-streaming; dipakai ChatActivity dan fallback voice. */
@@ -123,6 +133,7 @@ class QwenChatClient {
             val text = StringBuilder()
             val raw = StringBuilder()
             val reader = stream.bufferedReader(Charsets.UTF_8)
+            var finishReason: String? = null
 
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -138,15 +149,33 @@ class QwenChatClient {
 
                 val payload = trimmed.removePrefix("data:").trim()
                 if (payload == "[DONE]") break
-                val delta = deltaOf(payload)
+                val chunk = chunkOf(payload) ?: continue
+                chunk.finishReason?.let { finishReason = it }
+                val delta = chunk.delta
                 if (!delta.isNullOrEmpty()) {
                     text.append(delta)
                     onDelta(delta)
                 }
             }
 
-            if (text.isEmpty()) return@withContext parseContent(raw.toString())
-            text.toString().trim()
+            val full = stripThink(text.toString())
+            if (full.isNotEmpty()) return@withContext full
+
+            // Tidak ada potongan `content`: coba JSON utuh (server tanpa SSE).
+            if (raw.isNotEmpty()) {
+                val fallback = stripThink(parseContent(raw.toString()))
+                if (fallback.isNotEmpty()) return@withContext fallback
+            }
+
+            throw Exception(
+                when (finishReason) {
+                    "length" ->
+                        "AI kehabisan token untuk berpikir sebelum menjawab. " +
+                            "Coba naikkan max_completion_tokens atau pakai reasoning_effort low."
+                    null -> "AI tidak mengirim jawaban (stream kosong)."
+                    else -> "AI tidak mengirim jawaban (finish=$finishReason)."
+                }
+            )
         } finally {
             connection.disconnect()
         }
@@ -180,19 +209,37 @@ class QwenChatClient {
 
         val body = JSONObject()
             .put("messages", messages)
-            .put("temperature", 0.8)
-            .put("top_p", 0.9)
-            .put("frequency_penalty", 0.3)
-            .put("presence_penalty", 0.3)
-            .put("max_tokens", MAX_TOKENS)
             .put("stream", stream)
 
-        if (model.isNotBlank()) body.put("model", model.trim())
+        val isLocal = isLocalEndpoint(endpoint)
+        val isGroq = endpoint.contains("api.groq.com", ignoreCase = true)
+        // gpt-oss adalah model reasoning: tanpa `reasoning_effort` ia memakai
+        // tingkat medium dan menghabiskan seluruh budget token untuk berpikir,
+        // sehingga `content` bisa kosong. Turunkan ke low.
+        val isGptOss = model.contains("gpt-oss", ignoreCase = true) ||
+            (isGroq && model.isBlank())
 
-        // Field khusus llama.cpp; jangan dikirim ke cloud yang bisa menolaknya.
-        if (isLocalEndpoint(endpoint)) {
+        body.put("temperature", if (isGptOss) 0.7 else 0.8)
+            .put("top_p", 0.9)
+
+        if (isLocal) {
+            body.put("max_tokens", LOCAL_MAX_TOKENS)
+            // Field khusus llama.cpp; jangan dikirim ke cloud yang bisa menolaknya.
             body.put("enable_thinking", false)
+        } else if (isGroq) {
+            body.put("max_completion_tokens", CLOUD_MAX_COMPLETION_TOKENS)
+            if (isGptOss) {
+                body.put("reasoning_effort", "low")
+                body.put("include_reasoning", false)
+            }
+        } else if (endpoint.contains("api.openai.com", ignoreCase = true)) {
+            body.put("max_completion_tokens", CLOUD_MAX_COMPLETION_TOKENS)
+        } else {
+            // Gemini OpenAI-compat dan endpoint lain memakai nama klasik.
+            body.put("max_tokens", CLOUD_MAX_COMPLETION_TOKENS)
         }
+
+        if (model.isNotBlank()) body.put("model", model.trim())
         return body
     }
 
@@ -202,14 +249,26 @@ class QwenChatClient {
         return lower.contains("127.0.0.1") || lower.contains("localhost") || lower.contains("0.0.0.0")
     }
 
-    private fun deltaOf(payload: String): String? = try {
-        val first = JSONObject(payload).optJSONArray("choices")?.optJSONObject(0)
-        val delta = first?.optJSONObject("delta")?.optString("content").orEmpty()
-        if (delta.isNotEmpty()) delta
-        else first?.optJSONObject("message")?.optString("content").orEmpty()
-    } catch (_: Exception) {
-        null
+    private data class StreamChunk(val delta: String?, val finishReason: String?)
+
+    private fun chunkOf(payload: String): StreamChunk? {
+        return try {
+            val first = JSONObject(payload).optJSONArray("choices")?.optJSONObject(0)
+                ?: return null
+            val rawDelta = first.optJSONObject("delta")?.optString("content").orEmpty()
+                .ifEmpty { first.optJSONObject("message")?.optString("content").orEmpty() }
+            StreamChunk(
+                delta = rawDelta.ifEmpty { null },
+                finishReason = first.optString("finish_reason").ifEmpty { null }
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
+
+    /** Buang blok ` thinking...</think>` kalau model mengirim reasoning di content. */
+    private fun stripThink(text: String): String =
+        text.replace(Regex(THINK_BLOCK), "").trim()
 
     private fun normalizeEndpoint(endpoint: String): String {
         val target = endpoint.trim().ifBlank { DEFAULT_ENDPOINT }
@@ -267,11 +326,11 @@ class QwenChatClient {
     }
 
     private fun parseContent(raw: String): String =
-        JSONObject(raw)
-            .getJSONArray("choices")
-            .getJSONObject(0)
-            .getJSONObject("message")
-            .getString("content")
-            .trim()
-            .ifBlank { throw Exception("AI mengembalikan jawaban kosong") }
+        stripThink(
+            JSONObject(raw)
+                .getJSONArray("choices")
+                .getJSONObject(0)
+                .getJSONObject("message")
+                .getString("content")
+        ).ifBlank { throw Exception("AI mengembalikan jawaban kosong") }
 }

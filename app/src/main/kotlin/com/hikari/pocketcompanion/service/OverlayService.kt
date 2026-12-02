@@ -1135,8 +1135,13 @@ class OverlayService : Service() {
                 finishChatReply(aiReply, speakReply)
             } else {
                 // AI lambat/gagal: pertahankan balasan lokal yang sudah tampil.
+                val error = hybridBrain.lastAiError
+                    ?: "timeout ${AI_STREAM_TIMEOUT_MS / 1000} detik"
                 updateChatStatus("💭 ${localReply.text}")
                 finishChatReply(localReply, speakReply)
+                debugCause = "AI eksternal (${hybridBrain.providerLabel()})"
+                debugResult = "gagal dipakai, balasan lokal dipertahankan: $error"
+                updateUi()
             }
         }
     }

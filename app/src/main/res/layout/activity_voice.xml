@@ -252,10 +252,17 @@
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/btnSaveAiSettings"
+            android:id="@+id/btnTestAiConnection"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:text="🔌 Tes koneksi AI" />
+
+        <Button
+            android:id="@+id/btnSaveAiSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
             android:text="💾 Simpan Pengaturan AI" />
 
         <TextView

@@ -30,7 +30,9 @@ import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.service.OverlayService
 import com.hikari.pocketcompanion.util.OverlayPrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Percakapan suara dua arah dengan Hikari.
@@ -288,6 +290,63 @@ class VoiceActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSaveAiSettings).setOnClickListener {
             saveAiSettings(silent = false)
         }
+
+        findViewById<Button>(R.id.btnTestAiConnection).setOnClickListener {
+            testAiConnection()
+        }
+    }
+
+    /**
+     * Kirim satu pesan pendek ke provider yang sedang diisi, lalu tampilkan
+     * hasil aslinya. Berguna supaya kegagalan AI tidak tersembunyi di balik
+     * balasan lokal.
+     */
+    private fun testAiConnection() {
+        val endpoint = aiEndpoint.text.toString().trim()
+        val key = aiApiKey.text.toString().trim()
+        val model = aiModel.text.toString().trim()
+
+        if (endpoint.isBlank()) {
+            aiStatus.text = "Endpoint masih kosong. Pilih provider lalu tekan ⚡."
+            return
+        }
+        if (!OverlayPrefs.isExternalAiEnabled(this)) {
+            aiStatus.text = "Sakelar AI eksternal masih MATI. Nyalakan dulu untuk menguji."
+            return
+        }
+        val providerId = QwenChatClient.PROVIDERS
+            .getOrNull(aiProvider.selectedItemPosition)?.id
+        if ((providerId == "groq" || providerId == "openai" || providerId == "gemini") &&
+            key.isBlank()
+        ) {
+            aiStatus.text = "API key masih kosong untuk provider cloud ini."
+            return
+        }
+
+        aiStatus.text = "Menguji koneksi ke AI…"
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                QwenChatClient().reply(
+                    history = listOf(
+                        CompanionMessage(
+                            "Halo! Balas satu kalimat singkat saja.",
+                            MessageSender.USER
+                        )
+                    ),
+                    endpoint = endpoint,
+                    apiKey = key,
+                    model = model,
+                    readTimeoutMs = 25_000
+                )
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { answer ->
+                    aiStatus.text = "✅ AI merespons: ${answer.take(160)}"
+                }.onFailure { error ->
+                    aiStatus.text = "❌ Gagal: ${error.message?.take(220) ?: error.javaClass.simpleName}"
+                }
+            }
+        }
     }
 
     private fun saveAiSettings(silent: Boolean) {
@@ -320,6 +379,10 @@ class VoiceActivity : AppCompatActivity() {
                 }
             OverlayPrefs.getAiEndpoint(this).isBlank() ->
                 "AI eksternal: AKTIF, tapi endpoint masih kosong. Pilih provider lalu isi endpoint."
+            provider.id in listOf("groq", "openai", "gemini") &&
+                aiApiKey.text.toString().trim().isBlank() ->
+                "AI eksternal: AKTIF • ${provider.label}, tapi API key masih kosong. " +
+                    "Tempel API key dari dashboard provider."
             else ->
                 "AI eksternal: AKTIF • ${provider.label} • $modelLabel\n" +
                     "Obrolan dikirim sebagai teks; perintah tetap offline."

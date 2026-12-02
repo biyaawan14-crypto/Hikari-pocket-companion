@@ -27,6 +27,11 @@ class HybridBrain(
     private val appContext = context.applicationContext
     private val router = CommandRouter()
 
+    /** Alasan terakhir AI gagal; ditampilkan di panel debug, bukan ke bubble. */
+    @Volatile
+    var lastAiError: String? = null
+        private set
+
     data class Reply(
         val text: String,
         val activity: HikariActivity? = null,
@@ -58,10 +63,15 @@ class HybridBrain(
     /** Dipanggil sebelum animasi TALK agar perintah lokal tidak tertimpa. */
     fun peekCommand(text: String): CommandResult? = router.route(text)
 
-    /** AI eksternal siap dipakai? Butuh saklar aktif + endpoint terisi. */
-    fun isAiConfigured(): Boolean =
-        OverlayPrefs.isExternalAiEnabled(appContext) &&
-            OverlayPrefs.getAiEndpoint(appContext).isNotBlank()
+    /** AI eksternal siap dipakai? Butuh saklar aktif, endpoint, dan key untuk cloud. */
+    fun isAiConfigured(): Boolean {
+        if (!OverlayPrefs.isExternalAiEnabled(appContext)) return false
+        if (OverlayPrefs.getAiEndpoint(appContext).isBlank()) return false
+
+        val provider = OverlayPrefs.getAiProvider(appContext)
+        val needsKey = provider == "groq" || provider == "openai" || provider == "gemini"
+        return !needsKey || OverlayPrefs.getAiApiKey(appContext).isNotBlank()
+    }
 
     fun providerLabel(): String {
         val id = OverlayPrefs.getAiProvider(appContext)
@@ -90,7 +100,14 @@ class HybridBrain(
         stats: CharacterStats,
         onDelta: (String) -> Unit
     ): Reply? {
-        if (!isAiConfigured()) return null
+        if (!isAiConfigured()) {
+            lastAiError = when {
+                !OverlayPrefs.isExternalAiEnabled(appContext) -> "AI eksternal dimatikan"
+                OverlayPrefs.getAiEndpoint(appContext).isBlank() -> "endpoint AI kosong"
+                else -> "API key cloud masih kosong"
+            }
+            return null
+        }
 
         return try {
             val answer = client.streamReply(
@@ -99,12 +116,14 @@ class HybridBrain(
                 apiKey = OverlayPrefs.getAiApiKey(appContext),
                 model = OverlayPrefs.getAiModel(appContext),
                 stats = stats,
-                readTimeoutMs = 8_000,
+                readTimeoutMs = 20_000,
                 onDelta = onDelta
             )
             if (answer.isBlank()) {
+                lastAiError = "AI mengirim jawaban kosong"
                 null
             } else {
+                lastAiError = null
                 Reply(
                     text = answer,
                     cause = "AI eksternal (${providerLabel()})",
@@ -115,6 +134,7 @@ class HybridBrain(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            lastAiError = e.message ?: e.javaClass.simpleName
             null
         }
     }
@@ -135,7 +155,7 @@ class HybridBrain(
                 apiKey = OverlayPrefs.getAiApiKey(appContext),
                 model = OverlayPrefs.getAiModel(appContext),
                 readTimeoutMs = 20_000
-            )
+            ).also { lastAiError = null }
             Reply(
                 text = answer,
                 cause = "AI eksternal (${providerLabel()})",
@@ -145,6 +165,7 @@ class HybridBrain(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            lastAiError = e.message ?: e.javaClass.simpleName
             localReply(text, history, stats).copy(
                 result = "AI eksternal gagal, pakai otak lokal: ${e.message ?: "coba lagi ya"}"
             )

@@ -119,9 +119,9 @@ class RuleBasedBrain(
 
             else ->
                 pick(
-                    "Aku dengar kamu bilang: \"$userMessage\". Ceritain lagi dong~",
-                    "Oke, aku catat itu. Mau ngobrol tentang apa lagi?",
-                    "Hmm, menarik! Aku masih belajar, tapi aku di sini buat nemenin kamu."
+                    "Hmm, itu agak dalam... coba ceritain sedikit lebih spesifik ya.",
+                    "Aku dengar kok. Bagian mana yang paling kamu pengen bahas?",
+                    "Menarik. Aku masih belajar, tapi aku pengen ngerti maksudmu~"
                 )
         }
 

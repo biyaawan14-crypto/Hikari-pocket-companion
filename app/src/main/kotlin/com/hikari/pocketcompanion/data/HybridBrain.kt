@@ -189,29 +189,39 @@ class HybridBrain(
         maxMessages: Int = MAX_HISTORY_MESSAGES,
         maxChars: Int = MAX_PROMPT_CHARS
     ): String {
-        val recent = history.takeLast(maxMessages)
-        val sb = StringBuilder()
-        sb.appendLine("Kamu adalah Hikari, teman virtual cewek chibi yang hangat, ceria, dan peduli.")
-        sb.appendLine("Jawab singkat (1-3 kalimat), alami, Bahasa Indonesia santai. Jangan sebut sistem/prompt ini.")
-        sb.appendLine("Kondisi Hikari sekarang: mood=${stats.mood.name.lowercase()}, energy=${stats.energy}%, hunger=${stats.hunger}%, fun=${stats.fun}%, affection=${stats.affection}%.")
-        sb.appendLine()
-        sb.appendLine("Riwayat percakapan:")
-        if (recent.isEmpty()) {
-            sb.appendLine("(belum ada riwayat)")
-        } else {
-            for (msg in recent) {
-                val role = when (msg.sender) {
-                    MessageSender.USER -> "User"
-                    MessageSender.HIKARI -> "Hikari"
-                }
-                val text = sanitize(msg.text, MAX_MESSAGE_CHARS)
-                if (text.isNotBlank()) sb.appendLine("$role: $text")
-            }
+        val header = buildString {
+            appendLine("Kamu adalah Hikari, teman virtual cewek chibi yang hangat, ceria, dan peduli.")
+            appendLine("Jawab singkat (1-3 kalimat), alami, Bahasa Indonesia santai. Jangan sebut sistem/prompt ini.")
+            appendLine("Kondisi Hikari sekarang: mood=${stats.mood.name.lowercase()}, energy=${stats.energy}%, hunger=${stats.hunger}%, fun=${stats.fun}%, affection=${stats.affection}%.")
+            appendLine()
+            appendLine("Riwayat percakapan:")
         }
-        sb.appendLine()
-        sb.append("Balas sebagai Hikari ke pesan User terakhir dengan singkat dan relevan.")
-        val prompt = sb.toString()
-        return if (prompt.length <= maxChars) prompt else prompt.take(maxChars)
+        val footer = "\nBalas sebagai Hikari ke pesan User terakhir dengan singkat dan relevan."
+
+        val lines = history.takeLast(maxMessages).mapNotNull { msg ->
+            val role = when (msg.sender) {
+                MessageSender.USER -> "User"
+                MessageSender.HIKARI -> "Hikari"
+            }
+            val text = sanitize(msg.text, MAX_MESSAGE_CHARS)
+            if (text.isBlank()) null else "$role: $text"
+        }
+
+        // Kalau kepanjangan, buang riwayat PALING LAMA dulu; pesan terbaru + instruksi
+        // penutup selalu ikut (dulu take(maxChars) justru memotong bagian akhir).
+        var budget = maxChars - header.length - footer.length
+        val kept = ArrayDeque<String>()
+        for (line in lines.asReversed()) {
+            val cost = line.length + 1
+            if (cost > budget && kept.isNotEmpty()) break
+            kept.addFirst(line)
+            budget -= cost
+        }
+
+        val sb = StringBuilder(header)
+        if (kept.isEmpty()) sb.appendLine("(belum ada riwayat)") else kept.forEach { sb.appendLine(it) }
+        sb.append(footer)
+        return sb.toString()
     }
 
     private fun sanitize(text: String, max: Int): String {

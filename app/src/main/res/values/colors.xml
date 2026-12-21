@@ -4,4 +4,9 @@
     <color name="hikari_accent">#7AD7FF</color>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
+    <!-- Palet gelap layar Voice & AI (activity_voice.xml) -->
+    <color name="hikari_background">#FF1E1A2E</color>
+    <color name="hikari_surface">#FF2C2640</color>
+    <color name="hikari_on_surface">#FFF5F0FF</color>
+    <color name="hikari_subtle">#FFB8AECF</color>
 </resources>

@@ -117,4 +117,10 @@
     <string name="screen_capture_resumed">Analisis visual dilanjutkan.</string>
     <string name="screen_capture_stopped">Analisis visual dihentikan.</string>
     <string name="screen_saved">Daftar aplikasi disimpan.</string>
+    <!-- Dipakai activity_voice.xml (layout baru integrasi Termux) -->
+    <string name="voice_idle">🎙️ Siap mendengarkan</string>
+    <string name="voice_listen_start">🎤 Mulai Mendengarkan</string>
+    <string name="voice_listen_stop">⏹ Berhenti</string>
+    <string name="voice_settings">Pengaturan Suara</string>
+    <string name="voice_test">🔊 Coba Suara Hikari</string>
 </resources>

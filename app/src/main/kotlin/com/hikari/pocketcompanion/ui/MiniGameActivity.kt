@@ -82,7 +82,7 @@ class MiniGameActivity : AppCompatActivity() {
         tries = 0
         UiKit.section(area, "Tebak angka 1 - 50")
         val card = UiKit.card(area)
-        val hint = UiKit.text(card, "Aku sudah pilih satu angka. Coba tebak!")
+        val hintView = UiKit.text(card, "Aku sudah pilih satu angka. Coba tebak!")
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             hint = "Angka tebakanmu"
@@ -92,12 +92,12 @@ class MiniGameActivity : AppCompatActivity() {
         UiKit.primaryButton(area, "Tebak") {
             val guess = input.text.toString().toIntOrNull()
             if (guess == null || guess !in 1..50) {
-                hint.text = "Masukkan angka 1 sampai 50 ya~"
+                hintView.text = "Masukkan angka 1 sampai 50 ya~"
                 return@primaryButton
             }
             tries++
             input.text.clear()
-            hint.text = when {
+            hintView.text = when {
                 guess < secret -> "Lebih besar dari $guess!"
                 guess > secret -> "Lebih kecil dari $guess!"
                 else -> {

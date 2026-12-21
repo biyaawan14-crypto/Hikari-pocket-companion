@@ -65,6 +65,22 @@ class MainActivity : AppCompatActivity() {
     private fun build() {
         body = UiKit.page(this, "", showBack = false)
 
+        // Crash terakhir (dicatat HikariApp): tampilkan supaya bisa disalin & dilaporkan.
+        com.hikari.pocketcompanion.HikariApp.lastCrash(this)?.let { crash ->
+            val card = UiKit.card(body)
+            UiKit.text(card, "Hikari sempat tertutup paksa. Salin catatan ini dan kirim ke pengembang:")
+            UiKit.text(card, crash.lines().take(14).joinToString("\n"), caption = true)
+            UiKit.secondaryButton(card, "Salin catatan crash") {
+                getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Hikari crash", crash))
+                android.widget.Toast.makeText(this, "Disalin", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            UiKit.secondaryButton(card, "Tutup catatan") {
+                com.hikari.pocketcompanion.HikariApp.clearCrash(this)
+                build()
+            }
+        }
+
         // Kepala: avatar bulat + nama + status.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

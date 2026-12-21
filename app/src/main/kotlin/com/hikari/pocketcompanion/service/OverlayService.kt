@@ -559,6 +559,16 @@ class OverlayService : Service() {
                 request: WebResourceRequest
             ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
 
+            // Renderer WebView mati (mis. kehabisan memori): jangan ikut menutup aplikasi.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                try {
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    view.destroy()
+                } catch (_: Exception) {}
+                show3DFallback("renderer 3D berhenti" + if (detail.didCrash()) " (crash)" else " (memori)")
+                return true
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 view.setBackgroundColor(Color.TRANSPARENT)
                 sendToCharacter("setAction", currentActivity.name.lowercase())
@@ -1448,12 +1458,18 @@ class OverlayService : Service() {
         pendingTermuxTask = null
         maybeAskTermuxPermission()
         enterActivity(HikariActivity.THINK, manual = true)
-        showBubble("Oke, aku kerjakan lewat AI Agent ya~", durationMs = 30_000)
+        showBubble("Oke, aku kerjakan lewat AI Agent ya~", durationMs = 20_000)
         updateChatStatus("🛠 Hikari mengerjakan tugas...")
         if (conversationMode) setLiveLabel("Mengerjakan tugas...")
         showTemporaryExpression("think", 6_000L)
         chatReplyJob = serviceScope.launch {
-            val outcome = AssistantTask.run(this@OverlayService, text)
+            val outcome = try {
+                AssistantTask.run(this@OverlayService, text)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AssistantTask.Outcome(AssistantTask.Kind.FAILED, e.message ?: e.javaClass.simpleName)
+            }
             val cmds = if (outcome.commands.isEmpty()) "" else
                 "\n\nPerintah: " + outcome.commands.take(5).joinToString(" ; ")
             val reply = when (outcome.kind) {
@@ -1947,7 +1963,8 @@ class OverlayService : Service() {
         fitWindowToBubble(bubble)
         bubbleJob?.cancel()
         // Jawaban panjang tampil lebih lama supaya sempat dibaca.
-        val readMs = (text.length * 60L).coerceIn(durationMs, 20_000L)
+        // maxOf: durasi > 20 dtk tidak boleh membuat rentang kosong (dulu bikin crash).
+        val readMs = (text.length * 60L).coerceIn(durationMs, maxOf(durationMs, 20_000L))
         bubbleJob = serviceScope.launch {
             delay(readMs)
             bubble.visibility = View.GONE

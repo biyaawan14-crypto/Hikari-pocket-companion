@@ -45,6 +45,7 @@
     </queries>
 
     <application
+        android:name=".HikariApp"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true"
         android:name=".HikariApp"

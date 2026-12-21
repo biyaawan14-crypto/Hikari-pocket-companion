@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlayChatBarRoot"
+    android:layout_width="330dp"
+    android:layout_height="wrap_content"
+    android:background="@drawable/overlay_panel_bg"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <TextView
+        android:id="@+id/overlayChatHandle"
+        android:layout_width="match_parent"
+        android:layout_height="24dp"
+        android:background="@drawable/overlay_button_bg"
+        android:gravity="center"
+        android:text="@string/overlay_chat_handle"
+        android:textColor="@color/white"
+        android:textSize="11sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/overlayChatInput"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/overlay_input_bg"
+            android:hint="@string/overlay_chat_hint"
+            android:imeOptions="actionSend"
+            android:inputType="text"
+            android:maxLines="1"
+            android:textColor="@color/white"
+            android:textColorHint="#B3FFFFFF"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnOverlaySend"
+            android:layout_width="48dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:contentDescription="@string/overlay_chat_send"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="@string/overlay_chat_send"
+            android:textColor="@color/white"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnOverlayMic"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:contentDescription="@string/overlay_chat_mic"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="@string/overlay_chat_mic"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnOverlayVoiceSettings"
+            android:layout_width="34dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:contentDescription="@string/overlay_chat_settings_desc"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="@string/overlay_chat_settings"
+            android:textColor="@color/white"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnOverlayChatClose"
+            android:layout_width="30dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:contentDescription="@string/overlay_chat_close"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="✕"
+            android:textColor="@color/white"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/overlayChatStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:text="@string/overlay_chat_status"
+        android:textColor="@color/white"
+        android:textSize="11sp" />
+
+</LinearLayout>

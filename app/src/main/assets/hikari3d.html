@@ -1,0 +1,215 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: transparent;
+    }
+    model-viewer {
+      width: 100%; height: 100%;
+      background: transparent;
+      --poster-color: transparent;
+      --progress-bar-color: transparent;
+    }
+    #status {
+      position: absolute; left: 4px; right: 4px; bottom: 4px;
+      font: 10px sans-serif; color: rgba(255,255,255,0.9);
+      background: rgba(0,0,0,0.35); padding: 2px 4px; border-radius: 4px;
+      text-align: center; pointer-events: none; display: none;
+    }
+  </style>
+</head>
+<body>
+  <model-viewer
+    id="hikari"
+    src="hikari.glb"
+    alt="Hikari 3D"
+    camera-orbit="0deg 75deg 105%"
+    field-of-view="30deg"
+    interaction-prompt="none"
+    disable-zoom
+    disable-pan
+    disable-tap
+    animation-name="Locomotion_Idle"
+    animation-crossfade-duration="300"
+    autoplay
+    loading="eager"
+    style="background:transparent;">
+  </model-viewer>
+  <div id="status"></div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const BUILD_TAG = '2026-12-01-gesture-polish';
+    let lastTouchType = 'idle';
+    let lastRenderer = 'unknown';
+    function showStatus(msg) {
+      statusEl.style.display = 'block';
+      statusEl.textContent = msg;
+    }
+    function hideStatus() { statusEl.style.display = 'none'; }
+
+    // Aset dilayani via https://appassets.androidplatform.net/assets/ (WebViewAssetLoader),
+    // jadi import ES module tidak lagi bermasalah seperti pada file://.
+    async function loadModelViewer() {
+      if (customElements.get('model-viewer')) return;
+      try {
+        await import('./model-viewer.min.js');
+        if (customElements.get('model-viewer')) return;
+      } catch (e) {
+        console.warn('Local model-viewer import failed', e);
+      }
+      // Fallback to CDN if local module loading fails
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.type = 'module';
+        s.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js';
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('CDN model-viewer failed'));
+        document.head.appendChild(s);
+      });
+    }
+
+    const mv = document.getElementById('hikari');
+    let currentAction = 'idle';
+    let lookTimer = null;
+
+    const ACTIONS = {
+      idle:     { clip: 'Locomotion_Idle', orbit: '0deg 75deg 105%',  exposure: '1.05' },
+      walk:     { clip: 'Locomotion_Walk', orbit: '10deg 76deg 105%',  exposure: '1.05' },
+      eat:      { clip: 'Action_Pick_Up',  orbit: '-10deg 72deg 100%', exposure: '1.08' },
+      drink:    { clip: 'Action_Pick_Up',  orbit: '-8deg 72deg 100%',  exposure: '1.08' },
+      sleep:    { clip: 'Gesture_Sleep',   orbit: '20deg 82deg 112%',  exposure: '0.90' },
+      play:     { clip: 'Gesture_Cheer',   orbit: '-15deg 72deg 100%', exposure: '1.12' },
+      dance:    { clip: 'Gesture_Dance',   orbit: '0deg 72deg 100%',   exposure: '1.12' },
+      read:     { clip: 'Locomotion_Sit',  orbit: '10deg 78deg 106%',  exposure: '1.00' },
+      sit:      { clip: 'Locomotion_Sit',  orbit: '0deg 80deg 108%',   exposure: '1.00' },
+      wave:     { clip: 'Action_Wave',     orbit: '-12deg 74deg 102%', exposure: '1.08' },
+      clean:    { clip: 'Action_Push',     orbit: '15deg 76deg 104%',  exposure: '1.05' },
+      exercise: { clip: 'Action_Punch_Combo', orbit: '0deg 72deg 100%', exposure: '1.12' },
+      think:    { clip: 'Emotion_Think',   orbit: '12deg 76deg 105%',  exposure: '1.00' },
+      talk:     { clip: 'Emotion_Happy',   orbit: '-10deg 74deg 102%', exposure: '1.08' },
+      jump:     { clip: 'Locomotion_Jump', orbit: '0deg 72deg 100%',   exposure: '1.10' },
+      happy:    { clip: 'Emotion_Happy',   orbit: '-10deg 72deg 100%', exposure: '1.12' },
+      hungry:   { clip: 'Emotion_Sad',     orbit: '8deg 80deg 108%',   exposure: '0.98' },
+      sleepy:   { clip: 'Gesture_Sleep',   orbit: '20deg 84deg 112%',  exposure: '0.90' },
+      blink:    { clip: 'Face_Blink',      orbit: '0deg 75deg 105%',   exposure: '1.05' },
+      cheer:    { clip: 'Gesture_Cheer',   orbit: '0deg 72deg 100%',   exposure: '1.14' },
+      hug:      { clip: 'Emotion_Happy',   orbit: '0deg 78deg 98%',    exposure: '1.10' },
+      surprised:{ clip: 'Emotion_Surprised', orbit: '0deg 74deg 102%', exposure: '1.10' },
+      // Aksi baru Autonomous Daily Life System (memakai clip yang sudah ada di GLB).
+      wakeup:     { clip: 'Emotion_Surprised', orbit: '0deg 68deg 100%', exposure: '1.10' },
+      lookaround: { clip: 'Locomotion_Idle',   orbit: '-18deg 78deg 108%', exposure: '1.05' },
+      sing:       { clip: 'Gesture_Cheer',     orbit: '0deg 70deg 98%',  exposure: '1.12' },
+      daydream:   { clip: 'Emotion_Think',     orbit: '18deg 82deg 116%', exposure: '0.95' },
+      wait:       { clip: 'Locomotion_Idle',   orbit: '0deg 78deg 112%',  exposure: '1.02' }
+    };
+
+    window.setAction = function(name) {
+      currentAction = name || 'idle';
+      const cfg = ACTIONS[currentAction] || ACTIONS.idle;
+      if (lookTimer !== null) { clearInterval(lookTimer); lookTimer = null; }
+      if (!mv || !customElements.get('model-viewer')) return;
+      if (cfg.clip) mv.animationName = cfg.clip;
+      if (cfg.orbit) mv.cameraOrbit = cfg.orbit;
+      if (cfg.exposure) mv.exposure = cfg.exposure;
+      // "Melihat sekeliling": hanya mengubah camera-orbit model-viewer, bukan
+      // transform container WebGL, jadi tidak memicu glit/zoom sendiri.
+      if (currentAction === 'lookaround') {
+        let az = -18;
+        lookTimer = setInterval(() => {
+          az = az >= 18 ? -18 : az + 3;
+          mv.cameraOrbit = az.toFixed(0) + 'deg 78deg 108%';
+        }, 220);
+      }
+    };
+
+    window.setMood = function(mood) {
+      const map = {
+        HUNGRY: 'hungry', BORED: 'idle', SLEEPY: 'sleepy',
+        PLAYFUL: 'happy', HAPPY: 'happy', THINKING: 'think', TALKING: 'talk'
+      };
+      window.setAction(map[mood] || 'idle');
+    };
+
+    // Dipanggil dari OverlayService saat tap/double/long/swipe.
+    // x, y dinormalisasi 0..1 relatif terhadap area karakter.
+    window.onTouch = function(type, x, y) {
+      lastTouchType = String(type || 'tap');
+      const map = { tap: 'happy', double: 'cheer', long: 'hug', swipe: 'surprised', tickle: 'surprised' };
+      const action = map[lastTouchType] || 'happy';
+      window.setAction(action);
+      if (!customElements.get('model-viewer')) return;
+      // Sedikit menoleh ke arah jari tanpa mengubah container WebView.
+      const az = Math.max(-18, Math.min(18, (Number(x) - 0.5) * 36));
+      const pol = Math.max(62, Math.min(86, 75 - (Number(y) - 0.5) * 16));
+      mv.cameraOrbit = az.toFixed(1) + 'deg ' + pol.toFixed(1) + 'deg 102%';
+    };
+
+    window.getDiagnostics = function() {
+      return [BUILD_TAG, lastTouchType, currentAction,
+        mv && mv.loaded ? 'loaded' : 'loading',
+        mv && mv.modelIsVisible ? 'visible' : 'hidden',
+        lastRenderer].join('|');
+    };
+
+    function reportError(msg) {
+      const full = String(msg) + ' [' + webglInfo() + '] [' + BUILD_TAG + ']';
+      showStatus('3D error: ' + full);
+      if (window.Android && Android.on3DError) {
+        try { Android.on3DError(full); } catch (_) {}
+      }
+    }
+
+    mv.addEventListener('load', () => { hideStatus(); window.setAction('idle'); });
+    let retriedContextLoss = false;
+    mv.addEventListener('error', (e) => {
+      const type = e && e.detail ? e.detail.type : '';
+      const detail = e && e.detail ? (e.detail.sourceError?.message || type || 'error') : 'error';
+      if (type === 'webglcontextlost' && !retriedContextLoss) {
+        retriedContextLoss = true;
+        showStatus('WebGL context lost, mencoba ulang...');
+        const src = mv.getAttribute('src');
+        mv.removeAttribute('src');
+        setTimeout(() => mv.setAttribute('src', src), 800);
+        return;
+      }
+      reportError(detail);
+    });
+
+    function webglInfo() {
+      try {
+        const c = document.createElement('canvas');
+        const gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) return 'no-webgl';
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : 'unknown';
+        lastRenderer = String(renderer).slice(0, 48);
+        return 'webgl-ok:' + renderer;
+      } catch (e) {
+        return 'webgl-error';
+      }
+    }
+
+    const glInfo = webglInfo();
+    if (glInfo === 'no-webgl' || glInfo === 'webgl-error') {
+      reportError('WebGL tidak tersedia di WebView (' + glInfo + ')');
+    } else {
+      showStatus('Loading 3D...');
+      loadModelViewer().then(() => {
+        if (!customElements.get('model-viewer')) {
+          reportError('model-viewer unavailable (' + glInfo + ')');
+        }
+      }).catch((e) => reportError('model-viewer load failed (' + glInfo + ')'));
+
+      // Beri waktu lebih lama untuk model ~18 MB di HP menengah.
+      setTimeout(() => {
+        if (!mv.loaded) reportError('timeout (' + glInfo + ')');
+      }, 45000);
+    }
+  </script>
+</body>
+</html>

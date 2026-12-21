@@ -1,0 +1,1933 @@
+package com.hikari.pocketcompanion.service
+
+import android.annotation.SuppressLint
+import android.app.Service
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+import android.widget.Button
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.hikari.pocketcompanion.R
+import com.hikari.pocketcompanion.data.ActivityBrain
+import com.hikari.pocketcompanion.data.ForegroundAppDetector
+import com.hikari.pocketcompanion.data.HybridBrain
+import com.hikari.pocketcompanion.data.RuleBasedBrain
+import com.hikari.pocketcompanion.model.CharacterMood
+import com.hikari.pocketcompanion.model.CharacterStats
+import com.hikari.pocketcompanion.model.CompanionMessage
+import com.hikari.pocketcompanion.model.HikariActivity
+import com.hikari.pocketcompanion.model.MessageSender
+import com.hikari.pocketcompanion.ui.ChatInputActivity
+import com.hikari.pocketcompanion.ui.FoodActivity
+import com.hikari.pocketcompanion.ui.MicPermissionActivity
+import com.hikari.pocketcompanion.ui.ScreenAwarenessActivity
+import com.hikari.pocketcompanion.ui.VoiceActivity
+import com.hikari.pocketcompanion.engine.BehaviorScheduler
+import com.hikari.pocketcompanion.engine.CommandRouter
+import com.hikari.pocketcompanion.engine.EmotionEngine
+import com.hikari.pocketcompanion.engine.NeedsSystem
+import com.hikari.pocketcompanion.engine.SpeechInputEngine
+import com.hikari.pocketcompanion.engine.VoiceEngine
+import com.hikari.pocketcompanion.model.FoodCategory
+import com.hikari.pocketcompanion.model.FoodRecognitionResult
+import com.hikari.pocketcompanion.model.RecognitionStatus
+import com.hikari.pocketcompanion.model.ScreenReaction
+import com.hikari.pocketcompanion.model.VisualLabel
+import com.hikari.pocketcompanion.engine.ScreenCommentEngine
+import java.util.Calendar
+import java.util.Locale
+import com.hikari.pocketcompanion.util.NotificationHelper
+import com.hikari.pocketcompanion.util.OverlayPrefs
+import com.hikari.pocketcompanion.util.PermissionHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Foreground service overlay Hikari: karakter bebas di layar + HUD status di pojok atas.
+ */
+class OverlayService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.hikari.pocketcompanion.action.START_OVERLAY"
+        const val ACTION_STOP = "com.hikari.pocketcompanion.action.STOP_OVERLAY"
+        const val ACTION_CHAT = "com.hikari.pocketcompanion.action.CHAT"
+        const val EXTRA_CHAT_MESSAGE = "extra_chat_message"
+        const val EXTRA_SPEAK_REPLY = "extra_speak_reply"
+        const val ACTION_RUN_COMMAND = "com.hikari.pocketcompanion.action.RUN_VOICE_COMMAND"
+        const val EXTRA_COMMAND_ACTIVITY = "extra_command_activity"
+        const val EXTRA_COMMAND_CAUSE = "extra_command_cause"
+        const val EXTRA_COMMAND_RESULT = "extra_command_result"
+        const val EXTRA_COMMAND_EXPRESSION = "extra_command_expression"
+        const val ACTION_FEED = "com.hikari.pocketcompanion.action.FEED"
+        const val EXTRA_FOOD_LABEL = "extra_food_label"
+        const val EXTRA_FOOD_CATEGORY = "extra_food_category"
+        const val EXTRA_FOOD_CONFIDENCE = "extra_food_confidence"
+        const val EXTRA_FOOD_SOURCE = "extra_food_source"
+        const val EXTRA_FOOD_FAVORITE = "extra_food_favorite"
+
+        // Voice Companion System
+        const val ACTION_VOICE_USER_TALK = "com.hikari.pocketcompanion.action.VOICE_USER_TALK"
+        const val ACTION_VOICE_REPLY = "com.hikari.pocketcompanion.action.VOICE_REPLY"
+        const val EXTRA_VOICE_TEXT = "extra_voice_text"
+        const val EXTRA_VOICE_EXPRESSION = "extra_voice_expression"
+
+        // Overlay Chat & Voice
+        const val ACTION_OPEN_CHAT = "com.hikari.pocketcompanion.action.OPEN_OVERLAY_CHAT"
+        const val ACTION_OPEN_VOICE = "com.hikari.pocketcompanion.action.OPEN_OVERLAY_VOICE"
+        const val ACTION_VOICE_START = "com.hikari.pocketcompanion.action.OVERLAY_VOICE_START"
+        const val ACTION_VOICE_STOP = "com.hikari.pocketcompanion.action.OVERLAY_VOICE_STOP"
+        const val ACTION_VOICE_PERMISSION_DENIED =
+            "com.hikari.pocketcompanion.action.OVERLAY_VOICE_PERMISSION_DENIED"
+
+        // Screen Awareness System
+        const val ACTION_SCREEN_VISUAL = "com.hikari.pocketcompanion.action.SCREEN_VISUAL"
+        const val EXTRA_SCREEN_LABELS = "extra_screen_labels"
+        const val EXTRA_SCREEN_PACKAGE = "extra_screen_package"
+
+        private const val SCREEN_POLL_MS = 10_000L
+        private const val SCREEN_COMMENT_GAP_MS = 30_000L
+        private const val USER_TALK_QUIET_MS = 20_000L
+
+        /** Batas total menunggu AI; lewat ini balasan lokal dipertahankan. */
+        private const val AI_STREAM_TIMEOUT_MS = 20_000L
+
+        /** Jeda minimum antar-update bubble saat streaming. */
+        private const val BUBBLE_STREAM_REFRESH_MS = 90L
+
+        /** Simpan 12 pesan terakhir; client hanya mengirim 6 ke AI. */
+        private const val HISTORY_LIMIT = 12
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val brain = RuleBasedBrain()
+    private val hybridBrain by lazy { HybridBrain(applicationContext) }
+    private val activityBrain = ActivityBrain()
+    private val behaviorScheduler = BehaviorScheduler()
+    private val screenDetector by lazy { ForegroundAppDetector(applicationContext) }
+    private val screenCommentEngine = ScreenCommentEngine()
+    private val history = mutableListOf<CompanionMessage>()
+    private val random = Random.Default
+
+    private var windowManager: WindowManager? = null
+    private var characterView: View? = null
+    private var characterParams: WindowManager.LayoutParams? = null
+    private var hudView: View? = null
+    private var chatView: View? = null
+    private var chatParams: WindowManager.LayoutParams? = null
+
+    private val voiceEngine by lazy { VoiceEngine(applicationContext) }
+    private val speech by lazy { SpeechInputEngine(applicationContext) }
+    private var voiceEnginesReady = false
+    private var speechSpeaking = false
+
+    private var stats: CharacterStats = CharacterStats()
+    private var tickJob: Job? = null
+    private var walkJob: Job? = null
+    private var blinkJob: Job? = null
+    private var bubbleJob: Job? = null
+    private var chatReplyJob: Job? = null
+    private var activityJob: Job? = null
+    private var screenJob: Job? = null
+
+    private var currentActivity = HikariActivity.IDLE
+    private var activityEndsAt = 0L
+    private var activityFrame = 0
+
+    // Autonomous Daily Life System
+    private var lastBubbleAt = 0L
+    private var lastUserTalkAt = 0L
+    private var lastScreenPackage = ""
+    private var debugCause = "-"
+    private var debugResult = "-"
+
+    private var isWalking = false
+    private var walkDirection = 1 // 1 = kanan, -1 = kiri
+    private var autoWalkPausedUntil = 0L
+    private var isDragging = false
+    private var isJumping = false
+    private var currentExpression = ""
+    private var use3DFallback = false
+
+    private var characterScale = 1f
+    private var isPinching = false
+    private var wasDragged = false
+    private var suppressGestureUntil = 0L
+    private var tapCooldownUntil = 0L
+    private var expressionLockUntil = 0L
+    private var expressionJob: Job? = null
+    private var debugVisible = false
+    private var debugJob: Job? = null
+    private var flingJob: Job? = null
+    private lateinit var gestureDetector: GestureDetector
+    private lateinit var scaleDetector: ScaleGestureDetector
+
+    override fun onCreate() {
+        super.onCreate()
+        characterScale = OverlayPrefs.getCharacterScale(this)
+        debugVisible = OverlayPrefs.isDebugVisible(this)
+
+        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (!wasDragged && System.currentTimeMillis() >= suppressGestureUntil) handleCharacterTap(e)
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!wasDragged && System.currentTimeMillis() >= suppressGestureUntil) handleCharacterDoubleTap(e)
+                return true
+            }
+
+            override fun onLongPress(e: MotionEvent) {
+                if (!wasDragged && System.currentTimeMillis() >= suppressGestureUntil) handleCharacterLongPress(e)
+            }
+
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                if (System.currentTimeMillis() < suppressGestureUntil) return true
+                if (wasDragged) {
+                    startInertia(velocityX, velocityY)
+                } else if (abs(velocityX) > abs(velocityY) && abs(velocityX) > 500f) {
+                    handleCharacterSwipe(e2)
+                }
+                return true
+            }
+        })
+
+        scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                isPinching = true
+                wasDragged = true
+                suppressGestureUntil = Long.MAX_VALUE
+                flingJob?.cancel()
+                autoWalkPausedUntil = Long.MAX_VALUE
+                characterView?.findViewById<TextView>(R.id.characterHearts)?.visibility = View.GONE
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                // scaleFactor adalah faktor INKREMEN sejak callback terakhir, bukan sejak
+                // awal gestur. Mengalikannya dengan scaleStart tiap frame bikin zoom
+                // bertambah eksponensial ("ngezoom sendiri").
+                val factor = detector.scaleFactor
+                if (!factor.isFinite() || factor <= 0f) return true
+                applyCharacterScale(characterScale * factor)
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                isPinching = false
+                suppressGestureUntil = System.currentTimeMillis() + 350L
+                autoWalkPausedUntil = System.currentTimeMillis() + 1200L
+                OverlayPrefs.setCharacterScale(this@OverlayService, characterScale)
+            }
+        })
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopOverlay()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_CHAT -> {
+                if (characterView == null) startOverlay()
+                val msg = intent.getStringExtra(EXTRA_CHAT_MESSAGE).orEmpty()
+                if (msg.isNotBlank()) {
+                    handleUserMessage(
+                        msg,
+                        speakReply = intent.getBooleanExtra(EXTRA_SPEAK_REPLY, false)
+                    )
+                }
+            }
+            ACTION_RUN_COMMAND -> {
+                if (characterView == null) startOverlay()
+                runVoiceCommand(intent)
+            }
+            ACTION_OPEN_CHAT -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = true)
+            }
+            ACTION_OPEN_VOICE -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                startOverlayListening()
+            }
+            ACTION_VOICE_START -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                startOverlayListening()
+            }
+            ACTION_VOICE_STOP -> stopOverlayListening()
+            ACTION_VOICE_PERMISSION_DENIED -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                updateChatStatus(getString(R.string.voice_permission_denied))
+                updateMicButton(false)
+            }
+            ACTION_FEED -> {
+                if (PermissionHelper.canDrawOverlays(this)) startOverlay()
+                handleFoodFeed(intent)
+            }
+            ACTION_VOICE_USER_TALK -> {
+                val text = intent.getStringExtra(EXTRA_VOICE_TEXT).orEmpty()
+                handleVoiceUserTalk(text)
+            }
+            ACTION_VOICE_REPLY -> {
+                val text = intent.getStringExtra(EXTRA_VOICE_TEXT).orEmpty()
+                val expression = intent.getStringExtra(EXTRA_VOICE_EXPRESSION).orEmpty()
+                handleVoiceReply(text, expression)
+            }
+            ACTION_SCREEN_VISUAL -> handleScreenVisual(intent)
+            else -> startOverlay()
+        }
+        return START_STICKY
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun startOverlay() {
+        startForeground(
+            NotificationHelper.notificationId(),
+            NotificationHelper.buildOverlayNotification(this)
+        )
+        isRunning = true
+        if (characterView != null) return
+
+        stats = OverlayPrefs.getStats(this).clamped()
+        applyDecaySinceLast()
+
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as LayoutInflater
+
+        // Karakter: jendela transparan, bebas berjalan di seluruh layar.
+        val charView = inflater.inflate(R.layout.overlay_character, null)
+        val charParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = OverlayPrefs.getX(this@OverlayService, 100)
+            y = OverlayPrefs.getY(this@OverlayService, 300)
+        }
+
+        // HUD: status bar di pojok kanan atas, bisa disembunyikan.
+        val hud = inflater.inflate(R.layout.overlay_hud, null)
+        val hudParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(12)
+        }
+
+        bindHudActions(hud)
+        setupCharacterWebView(charView.findViewById(R.id.characterWebView))
+        attachCharacterGestures(charView.findViewById(R.id.characterTouch), charView, charParams)
+        charView.findViewById<View>(R.id.characterBubble)?.let { attachDrag(it, charView, charParams) }
+
+        characterView = charView
+        characterParams = charParams
+        hudView = hud
+        applyCharacterScale(characterScale)
+        applyDebugVisibility()
+        hud.setOnLongClickListener {
+            toggleDebugPanel()
+            true
+        }
+        windowManager?.addView(charView, charParams)
+        windowManager?.addView(hud, hudParams)
+
+        updateUi()
+        applyHudExpanded(!OverlayPrefs.isMinimized(this))
+        startTickLoop()
+        startDebugLoop()
+        startAutoWalk()
+        startBlinkLoop()
+        startActivityLoop()
+        startScreenAwarenessLoop()
+        checkMorningWakeUp()
+    }
+
+    /** Seed fase waktu dan jadwalkan "bangun tidur" sekali sehari bila start saat pagi. */
+    private fun checkMorningWakeUp() {
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        behaviorScheduler.seedPhase(hour)
+        if (behaviorScheduler.phase(hour) != BehaviorScheduler.TimePhase.MORNING) return
+        if (OverlayPrefs.getLastWakeDay(this) == cal.get(Calendar.DAY_OF_YEAR)) return
+
+        OverlayPrefs.setLastWakeDay(this, cal.get(Calendar.DAY_OF_YEAR))
+        serviceScope.launch {
+            delay(900L)
+            if (characterView != null && currentActivity != HikariActivity.TALK) {
+                applyDecision(behaviorScheduler.wakeUpDecision(stats, hour), manual = false)
+            }
+        }
+    }
+
+    private fun characterContainer(): View? =
+        characterView?.findViewById(R.id.characterContainer)
+
+    private fun characterWebView(): WebView? =
+        characterView?.findViewById(R.id.characterWebView)
+
+    private fun characterTouch(): View? =
+        characterView?.findViewById(R.id.characterTouch)
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupCharacterWebView(webView: WebView) {
+        // Serve assets lewat origin https agar import ES module model-viewer tidak diblokir CORS file://.
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView.setBackgroundColor(Color.TRANSPARENT)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.allowFileAccess = true
+        webView.settings.allowContentAccess = true
+        @Suppress("DEPRECATION")
+        webView.settings.allowFileAccessFromFileURLs = true
+        @Suppress("DEPRECATION")
+        webView.settings.allowUniversalAccessFromFileURLs = true
+        webView.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+        webView.isVerticalScrollBarEnabled = false
+        webView.isHorizontalScrollBarEnabled = false
+        webView.isClickable = false
+        webView.isFocusable = false
+        webView.isLongClickable = false
+        webView.addJavascriptInterface(CharacterBridge(), "Android")
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
+            override fun onPageFinished(view: WebView, url: String) {
+                view.setBackgroundColor(Color.TRANSPARENT)
+                sendToCharacter("setAction", currentActivity.name.lowercase())
+            }
+        }
+        webView.loadUrl("https://appassets.androidplatform.net/assets/hikari3d.html")
+    }
+
+    private fun sendToCharacter(fn: String, arg: String) {
+        if (use3DFallback) return
+        val webView = characterWebView() ?: return
+        val safeArg = arg.replace("\\", "\\\\").replace("'", "\\'")
+        webView.post { webView.evaluateJavascript("$fn('$safeArg')", null) }
+    }
+
+    private fun show3DFallback(reason: String) {
+        if (use3DFallback) return
+        use3DFallback = true
+        android.util.Log.w("HikariOverlay", "3D fallback: $reason")
+        serviceScope.launch {
+            android.widget.Toast.makeText(
+                this@OverlayService,
+                "3D gagal, pakai 2D: ${reason.take(120)}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            // Delay hiding WebView so diagnostic status in HTML is visible briefly
+            delay(3500)
+            characterWebView()?.visibility = View.GONE
+            characterView?.findViewById<ImageView>(R.id.characterFallback)?.apply {
+                setImageResource(R.drawable.hikari_idle)
+                visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private inner class CharacterBridge {
+        @JavascriptInterface
+        fun on3DError(msg: String) {
+            show3DFallback(msg)
+        }
+    }
+
+    private fun bindHudActions(view: View) {
+        val toggle = view.findViewById<View>(R.id.hudToggle)
+        val close = view.findViewById<View>(R.id.btnCloseOverlay)
+        val chat = view.findViewById<Button>(R.id.btnChat)
+        val jump = view.findViewById<Button>(R.id.btnJump)
+        val walk = view.findViewById<Button>(R.id.btnWalk)
+        val feed = view.findViewById<Button>(R.id.btnFeed)
+        val play = view.findViewById<Button>(R.id.btnPlay)
+        val rest = view.findViewById<Button>(R.id.btnRest)
+        val drink = view.findViewById<Button>(R.id.btnDrink)
+        val dance = view.findViewById<Button>(R.id.btnDance)
+        val shuffle = view.findViewById<Button>(R.id.btnRandom)
+        val resetSize = view.findViewById<Button>(R.id.btnResetSize)
+
+        toggle.setOnClickListener {
+            applyHudExpanded(view.findViewById<View>(R.id.hudPanel).visibility != View.VISIBLE)
+        }
+        close.setOnClickListener { stopOverlay(); stopSelf() }
+
+        chat.setOnClickListener {
+            if (chatView == null) openChatBar(showKeyboard = true) else closeChatBar()
+        }
+
+        val voice = view.findViewById<Button>(R.id.btnVoice)
+        voice.setOnClickListener {
+            openChatBar(showKeyboard = false)
+            if (speech.isListening()) stopOverlayListening() else startOverlayListening()
+        }
+
+        val screenAwareness = view.findViewById<Button>(R.id.btnScreenAwareness)
+        screenAwareness.setOnClickListener {
+            val i = Intent(this, ScreenAwarenessActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(i)
+        }
+
+        jump.setOnClickListener {
+            characterContainer()?.let { playJumpAnimation(it) }
+            enterActivity(HikariActivity.JUMP, manual = true)
+        }
+
+        walk.setOnClickListener {
+            if (currentActivity == HikariActivity.WALK) {
+                enterActivity(HikariActivity.IDLE, manual = true)
+            } else {
+                enterActivity(HikariActivity.WALK, manual = true)
+            }
+        }
+
+        feed.setOnClickListener {
+            val i = Intent(this, FoodActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(i)
+        }
+        drink.setOnClickListener { enterActivity(HikariActivity.DRINK, manual = true) }
+        play.setOnClickListener { enterActivity(HikariActivity.PLAY, manual = true) }
+        rest.setOnClickListener { enterActivity(HikariActivity.SLEEP, manual = true) }
+        dance.setOnClickListener { enterActivity(HikariActivity.DANCE, manual = true) }
+
+        shuffle.setOnClickListener {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val decision = behaviorScheduler.decide(stats, hour, System.currentTimeMillis())
+            applyDecision(decision.copy(speak = true), manual = true)
+        }
+
+        resetSize.setOnClickListener {
+            characterScale = 1f
+            applyCharacterScale(characterScale)
+            OverlayPrefs.setCharacterScale(this@OverlayService, characterScale)
+            showBubble("Ukuran dikembalikan~")
+            vibrate(30L)
+        }
+    }
+
+    private fun attachCharacterGestures(
+        target: View,
+        root: View,
+        params: WindowManager.LayoutParams
+    ) {
+        var initialX = 0
+        var initialY = 0
+        var touchX = 0f
+        var touchY = 0f
+
+        target.setOnTouchListener { _, event ->
+            scaleDetector.onTouchEvent(event)
+
+            // Pinch dan jeda setelah pinch tidak boleh jadi tap/drag.
+            if (isPinching || event.pointerCount > 1 ||
+                System.currentTimeMillis() < suppressGestureUntil
+            ) {
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) {
+                    isDragging = false
+                    // Kalau onScaleEnd terlewat (gestur dibatalkan), jangan biarkan
+                    // suppressGestureUntil=Long.MAX_VALUE mengunci semua sentuhan.
+                    if (isPinching) {
+                        isPinching = false
+                        suppressGestureUntil = System.currentTimeMillis() + 350L
+                        autoWalkPausedUntil = System.currentTimeMillis() + 1_200L
+                        OverlayPrefs.setCharacterScale(this@OverlayService, characterScale)
+                    }
+                }
+                return@setOnTouchListener true
+            }
+
+            gestureDetector.onTouchEvent(event)
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                    wasDragged = false
+                    isDragging = true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) wasDragged = true
+                    if (wasDragged) {
+                        val maxX = (resources.displayMetrics.widthPixels - root.width.coerceAtLeast(1)).coerceAtLeast(0)
+                        val maxY = (resources.displayMetrics.heightPixels - root.height.coerceAtLeast(1)).coerceAtLeast(0)
+                        params.x = (initialX + dx).coerceIn(0, maxX)
+                        params.y = (initialY + dy).coerceIn(0, maxY)
+                        try { windowManager?.updateViewLayout(root, params) } catch (_: Exception) {}
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                    autoWalkPausedUntil = System.currentTimeMillis() + 1_500L
+                    if (wasDragged) {
+                        OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun handleCharacterTap(e: MotionEvent) {
+        val now = System.currentTimeMillis()
+        if (now < tapCooldownUntil) return
+        tapCooldownUntil = now + 350L
+        bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
+        sendTouchToModel("tap", e)
+        showHearts("♥")
+        if (use3DFallback) characterContainer()?.let { playJumpAnimation(it) }
+        showBubble(pickTapLine())
+        vibrate(25L)
+        playTone()
+    }
+
+    private fun handleCharacterDoubleTap(e: MotionEvent) {
+        bumpInteraction(funDelta = 8, affectionDelta = 3, moodDelta = 6)
+        sendTouchToModel("double", e)
+        showHearts("♥♥")
+        if (use3DFallback) characterContainer()?.let { playJumpAnimation(it) }
+        showBubble(pick("Wah, semangat banget~!", "Hihi, dipeluk terus~ 💕"))
+        vibrate(45L)
+        playTone()
+    }
+
+    private fun handleCharacterLongPress(e: MotionEvent) {
+        bumpInteraction(affectionDelta = 6, moodDelta = 4)
+        sendTouchToModel("long", e)
+        showHearts("♥♥♥")
+        showBubble(pick("Pelukan hangat... ♥", "Aku senang banget kamu di sini~"))
+        vibrate(80L)
+    }
+
+    private fun handleCharacterSwipe(e: MotionEvent) {
+        bumpInteraction(funDelta = 5, moodDelta = 3)
+        sendTouchToModel("swipe", e)
+        showHearts("✨")
+        showBubble(pick("Wih, kena angin~", "Halo! Aku kaget tadi 😆"))
+        vibrate(30L)
+    }
+
+    private fun sendTouchToModel(type: String, e: MotionEvent) {
+        val fallbackAction = when (type) {
+            "double" -> "play"
+            "long" -> "happy"
+            "swipe" -> "jump"
+            else -> "happy"
+        }
+        if (use3DFallback) {
+            setExpression(fallbackAction)
+            return
+        }
+        val bounds = characterTouch()
+        val w = bounds?.width?.takeIf { it > 0 } ?: 1
+        val h = bounds?.height?.takeIf { it > 0 } ?: 1
+        val nx = (e.x / w).coerceIn(0f, 1f)
+        val ny = (e.y / h).coerceIn(0f, 1f)
+        val safeType = type.replace("\\", "\\\\").replace("'", "\\'")
+        val webView = characterWebView() ?: return
+        webView.post {
+            webView.evaluateJavascript("window.onTouch('$safeType', $nx, $ny)", null)
+        }
+    }
+
+    private fun showHearts(text: String) {
+        val hearts = characterView?.findViewById<TextView>(R.id.characterHearts) ?: return
+        hearts.text = text
+        hearts.animate().cancel()
+        hearts.alpha = 1f
+        hearts.translationY = 0f
+        hearts.visibility = View.VISIBLE
+        hearts.animate()
+            .translationY(-46f)
+            .alpha(0f)
+            .setDuration(900L)
+            .withEndAction {
+                hearts.visibility = View.GONE
+                hearts.alpha = 1f
+                hearts.translationY = 0f
+            }
+            .start()
+    }
+
+    private fun vibrate(durationMs: Long) {
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.let {
+                if (it.hasVibrator()) {
+                    it.vibrate(
+                        VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun playTone() {
+        try {
+            val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 30)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+            serviceScope.launch {
+                try { delay(140L) } finally { tone.release() }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun startInertia(velocityX: Float, velocityY: Float) {
+        val params = characterParams ?: return
+        val view = characterView ?: return
+        flingJob?.cancel()
+        autoWalkPausedUntil = System.currentTimeMillis() + 1_800L
+        var vx = velocityX / 1000f
+        var vy = velocityY / 1000f
+        flingJob = serviceScope.launch {
+            while (isActive && (abs(vx) > 0.15f || abs(vy) > 0.15f)) {
+                delay(16L)
+                val maxX = (resources.displayMetrics.widthPixels - view.width.coerceAtLeast(1)).coerceAtLeast(0)
+                val maxY = (resources.displayMetrics.heightPixels - view.height.coerceAtLeast(1)).coerceAtLeast(0)
+                params.x = (params.x + (vx * 16f).toInt()).coerceIn(0, maxX)
+                params.y = (params.y + (vy * 16f).toInt()).coerceIn(0, maxY)
+                try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+                vx *= 0.92f
+                vy *= 0.92f
+            }
+            OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+        }
+    }
+
+    private fun applyCharacterScale(scale: Float) {
+        characterScale = scale.coerceIn(0.6f, 2.0f)
+        val params = characterParams ?: return
+        val view = characterView ?: return
+        params.width = dp((140f * characterScale).roundToInt())
+        params.height = dp((180f * characterScale).roundToInt())
+        val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
+        val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+        params.x = params.x.coerceIn(0, maxX)
+        params.y = params.y.coerceIn(0, maxY)
+        try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+    }
+
+    private fun toggleDebugPanel() {
+        debugVisible = !debugVisible
+        OverlayPrefs.setDebugVisible(this, debugVisible)
+        applyDebugVisibility()
+        showBubble(if (debugVisible) "Debug panel aktif" else "Debug panel mati")
+        vibrate(20L)
+    }
+
+    private fun applyDebugVisibility() {
+        characterView?.findViewById<TextView>(R.id.characterDebug)?.visibility =
+            if (debugVisible) View.VISIBLE else View.GONE
+    }
+
+    private fun startDebugLoop() {
+        debugJob?.cancel()
+        debugJob = serviceScope.launch {
+            while (isActive) {
+                delay(700L)
+                if (!debugVisible) continue
+                val label = characterView?.findViewById<TextView>(R.id.characterDebug) ?: continue
+                val webView = characterWebView() ?: continue
+                webView.evaluateJavascript(
+                    "window.getDiagnostics ? window.getDiagnostics() : 'no-diagnostic'"
+                ) { raw ->
+                    val diag = raw?.trim('"')?.replace("\\", "") ?: "-"
+                    val size = String.format(Locale.US, "%.2f", characterScale)
+                    label.text =
+                        "$diag | size=${size}x | act=${currentActivity.name}\n" +
+                        "why=$debugCause\nresult=$debugResult"
+                }
+            }
+        }
+    }
+
+    /**
+     * Chat bar mengambang: tetap di atas aplikasi lain, tidak membuka Activity.
+     * Jendela dibuat focusable hanya saat bar ini terbuka supaya EditText bisa menerima ketikan.
+     */
+    private fun openChatBar(showKeyboard: Boolean = true) {
+        chatView?.let { existing ->
+            if (showKeyboard) focusChatInput(existing)
+            return
+        }
+
+        val manager = windowManager ?: return
+        val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as? LayoutInflater ?: return
+        val view = inflater.inflate(R.layout.overlay_chat_bar, null)
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = dp(12)
+            y = dp(16)
+        }
+
+        val input = view.findViewById<EditText>(R.id.overlayChatInput)
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submitOverlayChat()
+                true
+            } else false
+        }
+        input.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                closeChatBar()
+                true
+            } else false
+        }
+
+        view.findViewById<Button>(R.id.btnOverlaySend).setOnClickListener { submitOverlayChat() }
+        view.findViewById<Button>(R.id.btnOverlayMic).setOnClickListener {
+            if (speech.isListening()) stopOverlayListening() else startOverlayListening()
+        }
+        view.findViewById<Button>(R.id.btnOverlayVoiceSettings).setOnClickListener {
+            val intent = Intent(this, VoiceActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        }
+        view.findViewById<Button>(R.id.btnOverlayChatClose).setOnClickListener { closeChatBar() }
+        attachChatHandleDrag(view.findViewById(R.id.overlayChatHandle), view, params)
+
+        try {
+            manager.addView(view, params)
+        } catch (e: Exception) {
+            android.util.Log.w("HikariOverlay", "Gagal buka chat bar: ${e.message}")
+            return
+        }
+        chatView = view
+        chatParams = params
+        if (voiceEnginesReady && speech.isListening()) updateMicButton(true)
+        if (showKeyboard) focusChatInput(view)
+    }
+
+    private fun focusChatInput(view: View) {
+        val input = view.findViewById<EditText>(R.id.overlayChatInput) ?: return
+        view.post {
+            input.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideKeyboard(view: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        try { imm.hideSoftInputFromWindow(view.windowToken, 0) } catch (_: Exception) {}
+    }
+
+    /** Handle kecil untuk memindahkan chat bar tanpa menimpa posisi karakter. */
+    private fun attachChatHandleDrag(
+        handle: View,
+        root: View,
+        params: WindowManager.LayoutParams
+    ) {
+        var initialX = 0
+        var initialY = 0
+        var touchX = 0f
+        var touchY = 0f
+
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    touchX = event.rawX
+                    touchY = event.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    val maxX = (resources.displayMetrics.widthPixels - root.width.coerceAtLeast(1)).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - root.height.coerceAtLeast(1)).coerceAtLeast(0)
+                    params.x = (initialX + dx).coerceIn(0, maxX)
+                    params.y = (initialY + dy).coerceIn(0, maxY)
+                    try { windowManager?.updateViewLayout(root, params) } catch (_: Exception) {}
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    autoWalkPausedUntil = System.currentTimeMillis() + 2_500L
+                }
+            }
+            true
+        }
+    }
+
+    private fun submitOverlayChat() {
+        val view = chatView ?: return
+        val input = view.findViewById<EditText>(R.id.overlayChatInput) ?: return
+        val text = input.text.toString().trim()
+        if (text.isBlank()) {
+            updateChatStatus(getString(R.string.overlay_chat_empty))
+            return
+        }
+        if (voiceEnginesReady && speech.isListening()) stopOverlayListening()
+        input.text.clear()
+        hideKeyboard(view)
+        // Balasan dibacakan bila auto-TTS aktif; VoiceEngine tetap mengecek preferensi.
+        handleUserMessage(text, speakReply = true)
+    }
+
+    private fun closeChatBar(cancelListening: Boolean = true) {
+        val view = chatView ?: return
+        if (cancelListening && voiceEnginesReady && speech.isListening()) {
+            speech.cancel()
+            speechSpeaking = false
+        }
+        hideKeyboard(view)
+        try { windowManager?.removeView(view) } catch (_: Exception) {}
+        chatView = null
+        chatParams = null
+    }
+
+    private fun updateChatStatus(text: String) {
+        chatView?.findViewById<TextView>(R.id.overlayChatStatus)?.text = text
+    }
+
+    private fun updateMicButton(listening: Boolean) {
+        val mic = chatView?.findViewById<Button>(R.id.btnOverlayMic) ?: return
+        mic.setText(
+            if (listening) R.string.overlay_chat_mic_stop else R.string.overlay_chat_mic
+        )
+    }
+
+    /** Pasang callback STT/TTS sekali; engine dibuat malas supaya hemat saat chat biasa. */
+    private fun ensureOverlayVoice() {
+        if (voiceEnginesReady) return
+
+        voiceEngine.setReadyListener { ok ->
+            if (!ok) updateChatStatus(getString(R.string.overlay_chat_tts_unavailable))
+        }
+        voiceEngine.onSpeakingChanged = { speaking ->
+            if (speaking) {
+                updateChatStatus(getString(R.string.overlay_chat_speaking))
+            } else if (!(voiceEnginesReady && speech.isListening())) {
+                updateChatStatus(getString(R.string.overlay_chat_status))
+            }
+        }
+
+        speech.onState = { state ->
+            when (state) {
+                SpeechInputEngine.State.LISTENING -> {
+                    speechSpeaking = true
+                    updateChatStatus(getString(R.string.overlay_chat_listening))
+                    updateMicButton(true)
+                }
+                SpeechInputEngine.State.PROCESSING -> {
+                    speechSpeaking = false
+                    updateChatStatus(getString(R.string.overlay_chat_processing))
+                    updateMicButton(false)
+                }
+                SpeechInputEngine.State.IDLE -> {
+                    speechSpeaking = false
+                    updateMicButton(false)
+                }
+            }
+        }
+        speech.onPartial = { text ->
+            if (text.isNotBlank()) updateChatStatus("🎤 Kamu: $text")
+        }
+        speech.onText = { text ->
+            updateMicButton(false)
+            handleUserMessage(text, speakReply = true)
+        }
+        speech.onError = { message ->
+            speechSpeaking = false
+            updateMicButton(false)
+            updateChatStatus(message)
+        }
+
+        voiceEnginesReady = true
+    }
+
+    /** Mikrofon aktif HANYA setelah tombol mic ditekan dan izin diberikan. */
+    private fun startOverlayListening() {
+        openChatBar(showKeyboard = false)
+        ensureOverlayVoice()
+        if (speech.isListening()) return
+        voiceEngine.stop()
+
+        val granted = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            updateChatStatus(getString(R.string.overlay_chat_need_permission))
+            updateMicButton(false)
+            val permissionIntent = Intent(this, MicPermissionActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(permissionIntent)
+            } catch (e: Exception) {
+                updateChatStatus("Gagal meminta izin mikrofon: ${e.message ?: "coba lagi ya"}")
+            }
+            return
+        }
+        if (!speech.isAvailable()) {
+            updateChatStatus(getString(R.string.overlay_chat_stt_unavailable))
+            updateMicButton(false)
+            return
+        }
+
+        updateChatStatus(getString(R.string.overlay_chat_listening))
+        updateMicButton(true)
+        speech.start()
+    }
+
+    private fun stopOverlayListening() {
+        if (voiceEnginesReady && speech.isListening()) speech.cancel()
+        speechSpeaking = false
+        updateMicButton(false)
+        if (chatView != null) updateChatStatus(getString(R.string.overlay_chat_stopped))
+    }
+
+    private fun handleUserMessage(text: String, speakReply: Boolean = false) {
+        history.add(CompanionMessage(text, MessageSender.USER))
+        trimHistory()
+
+        // Pengguna mengajak bicara: hentikan aktivitas mandiri apa pun dan dengarkan.
+        val now = System.currentTimeMillis()
+        lastUserTalkAt = now
+        behaviorScheduler.noteUserTalk(now)
+        bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
+
+        // 1) Perintah lokal: instan, offline, TIDAK pernah dikirim ke AI.
+        val command = hybridBrain.command(text, stats)
+        if (command != null) {
+            chatReplyJob?.cancel()
+            enterActivity(command.activity ?: HikariActivity.TALK, manual = true)
+            applyBrainSideEffects(command.intent)
+            finishChatReply(command, speakReply)
+            return
+        }
+
+        // 2) Obrolan bebas: balasan lokal langsung tampil supaya bubble tidak "ngingat".
+        chatReplyJob?.cancel()
+        enterActivity(HikariActivity.TALK, manual = true)
+
+        val contextSnapshot = history.toList()
+        chatReplyJob = serviceScope.launch {
+            // serviceScope memakai Main.immediate; rule-based tidak melakukan I/O,
+            // jadi bubble terisi pada frame yang sama (tanpa jeda).
+            val localReply = hybridBrain.localReply(text, contextSnapshot, stats)
+            showBubble(localReply.text, durationMs = 9_000)
+            updateChatStatus("💭 ${localReply.text}")
+
+            if (!hybridBrain.isAiConfigured()) {
+                finishChatReply(localReply, speakReply)
+                return@launch
+            }
+
+            // 3) AI menyusul. Bubble diganti bertahap saat token pertama datang.
+            val streamed = StringBuilder()
+            var lastRefresh = 0L
+
+            val aiReply = withTimeoutOrNull(AI_STREAM_TIMEOUT_MS) {
+                hybridBrain.streamChat(contextSnapshot, stats) { delta ->
+                    streamed.append(delta)
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs - lastRefresh >= BUBBLE_STREAM_REFRESH_MS) {
+                        lastRefresh = nowMs
+                        val partial = streamed.toString()
+                        updateBubbleText(partial)
+                        updateChatStatus("🤖 $partial")
+                    }
+                }
+            }
+
+            if (aiReply != null) {
+                finishChatReply(aiReply, speakReply)
+            } else {
+                // AI lambat/gagal: pertahankan balasan lokal yang sudah tampil.
+                val error = hybridBrain.lastAiError
+                    ?: "timeout ${AI_STREAM_TIMEOUT_MS / 1000} detik"
+                updateChatStatus("💭 ${localReply.text}")
+                finishChatReply(localReply, speakReply)
+                debugCause = "AI eksternal (${hybridBrain.providerLabel()})"
+                debugResult = "gagal dipakai, balasan lokal dipertahankan: $error"
+                updateUi()
+            }
+        }
+    }
+
+    /** Simpan balasan final ke riwayat, bubble, TTS, dan debug panel. */
+    private fun finishChatReply(reply: HybridBrain.Reply, speakReply: Boolean) {
+        history.add(CompanionMessage(reply.text, MessageSender.HIKARI))
+        trimHistory()
+
+        showBubble(reply.text, durationMs = 9_000)
+        OverlayPrefs.saveLastMessage(this, reply.text)
+        val statusIcon = if (reply.source.startsWith("AI")) "🤖" else "💬"
+        updateChatStatus("$statusIcon ${reply.text}")
+        debugCause = reply.cause
+        debugResult = reply.result
+
+        val expression = reply.expression
+            ?: EmotionEngine.toneForSpeech(reply.text, stats).expression
+        showTemporaryExpression(expression, 6_000L)
+
+        if (speakReply) {
+            ensureOverlayVoice()
+            val tone = EmotionEngine.toneForSpeech(reply.text, stats)
+                .copy(expression = expression)
+            voiceEngine.speak(reply.text, tone)
+        }
+        saveStats()
+        updateUi()
+    }
+
+    private fun trimHistory() {
+        while (history.size > HISTORY_LIMIT) history.removeAt(0)
+    }
+
+    /** Efek samping perintah yang menyentuh preferensi/service, bukan animasi 3D. */
+    private fun applyBrainSideEffects(intent: String) {
+        when (intent) {
+            CommandRouter.INTENT_VOICE_OFF -> {
+                if (voiceEnginesReady && speech.isListening()) speech.cancel()
+                if (voiceEnginesReady) voiceEngine.stop()
+                OverlayPrefs.setVoiceEnabled(this, false)
+                updateMicButton(false)
+                updateChatStatus("🔇 Suara dimatikan.")
+            }
+            CommandRouter.INTENT_VOICE_ON -> {
+                OverlayPrefs.setVoiceEnabled(this, true)
+                updateChatStatus("🔊 Suara Hikari aktif lagi.")
+            }
+            CommandRouter.INTENT_SCREEN_PAUSE -> {
+                OverlayPrefs.setScreenCapturePaused(this, true)
+                try {
+                    startService(Intent(this, ScreenCaptureService::class.java).apply {
+                        action = ScreenCaptureService.ACTION_PAUSE
+                    })
+                } catch (_: Exception) {}
+            }
+            CommandRouter.INTENT_SCREEN_STOP -> {
+                OverlayPrefs.setScreenCapturePaused(this, false)
+                OverlayPrefs.setScreenCaptureActive(this, false)
+                try {
+                    startService(Intent(this, ScreenCaptureService::class.java).apply {
+                        action = ScreenCaptureService.ACTION_STOP
+                    })
+                } catch (_: Exception) {}
+            }
+            CommandRouter.INTENT_SETTINGS -> {
+                try {
+                    startActivity(Intent(this, VoiceActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** Perintah dari VoiceActivity tetap dieksekusi oleh overlay yang sama. */
+    private fun runVoiceCommand(intent: Intent) {
+        val activity = CommandRouter.activityFromName(
+            intent.getStringExtra(EXTRA_COMMAND_ACTIVITY)
+        ) ?: return
+        val text = intent.getStringExtra(EXTRA_VOICE_TEXT).orEmpty()
+        val cause = intent.getStringExtra(EXTRA_COMMAND_CAUSE).orEmpty()
+            .ifBlank { "perintah suara pengguna" }
+        val result = intent.getStringExtra(EXTRA_COMMAND_RESULT).orEmpty()
+            .ifBlank { "aktivitas ${activity.label} dijalankan" }
+        val expression = CommandRouter.sanitizeExpression(
+            intent.getStringExtra(EXTRA_COMMAND_EXPRESSION)
+        )
+
+        val decision = behaviorScheduler
+            .decisionFor(activity, stats, Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+            .copy(cause = cause, result = result, speak = false)
+        applyDecision(decision, manual = true)
+
+        if (text.isNotBlank()) {
+            showBubble(text, durationMs = 9_000)
+            OverlayPrefs.saveLastMessage(this, text)
+            updateChatStatus("💬 $text")
+        }
+        if (expression != null) showTemporaryExpression(expression, 6_000L)
+        debugCause = cause
+        debugResult = result
+        saveStats()
+        updateUi()
+    }
+
+    /** Pengguna mulai bicara lewat mikrofon: hentikan aktivitas mandiri dan dengarkan. */
+    private fun handleVoiceUserTalk(text: String) {
+        val now = System.currentTimeMillis()
+        lastUserTalkAt = now
+        behaviorScheduler.noteUserTalk(now)
+        enterActivity(HikariActivity.TALK, manual = true)
+        showBubble(
+            if (text.isBlank()) "Aku dengerin ya~" else "Aku dengerin: \"$text\"",
+            durationMs = 3_000
+        )
+        showTemporaryExpression("talk", 2_000L)
+    }
+
+    /**
+     * Balasan VoiceActivity ditampilkan di overlay dengan ekspresi sesuai intonasi.
+     * TTS tetap diputar oleh VoiceActivity, jadi tidak ada dua TTS bersamaan.
+     */
+    private fun handleVoiceReply(text: String, expression: String) {
+        if (text.isBlank()) return
+        val now = System.currentTimeMillis()
+        lastUserTalkAt = now
+        behaviorScheduler.noteUserTalk(now)
+        enterActivity(HikariActivity.TALK, manual = true)
+        showBubble(text, durationMs = 9_000)
+        OverlayPrefs.saveLastMessage(this, text)
+
+        val action = expression.ifBlank { "talk" }
+        showTemporaryExpression(action, 6_000L)
+        debugCause = "percakapan suara"
+        debugResult = "ekspresi=$action, bubble=9s"
+        saveStats()
+        updateUi()
+    }
+
+    /**
+     * Kesadaran konteks ringan: cek aplikasi depan tiap 10 detik hanya saat layar menyala.
+     * Tidak ada pengambilan gambar di sini — hanya packageName + label aplikasi.
+     */
+    private fun startScreenAwarenessLoop() {
+        screenJob?.cancel()
+        screenJob = serviceScope.launch {
+            while (isActive) {
+                delay(SCREEN_POLL_MS)
+                if (characterView == null) continue
+                if (!OverlayPrefs.isScreenAwarenessEnabled(this@OverlayService)) continue
+
+                val power = getSystemService(PowerManager::class.java)
+                if (power?.isInteractive != true) continue
+
+                val now = System.currentTimeMillis()
+                if (currentActivity == HikariActivity.TALK ||
+                    now - lastUserTalkAt < USER_TALK_QUIET_MS
+                ) continue
+                val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                if (behaviorScheduler.phase(hour) == BehaviorScheduler.TimePhase.NIGHT) continue
+
+                val app = screenDetector.currentApp(now) ?: continue
+                if (app.packageName == lastScreenPackage) continue
+                lastScreenPackage = app.packageName
+
+                val allowed = OverlayPrefs.getAllowedApps(this@OverlayService)
+                val isAllowed = allowed.any { pkg ->
+                    app.packageName == pkg || app.packageName.startsWith("$pkg.")
+                }
+                if (!isAllowed) continue
+                if (!screenCommentEngine.canReact("app:${app.packageName}", now, SCREEN_COMMENT_GAP_MS)) continue
+
+                val reaction = screenCommentEngine.commentForApp(app, now) ?: continue
+                applyScreenReaction(reaction)
+            }
+        }
+    }
+
+    /** Hasil analisis visual dari ScreenCaptureService (frame sudah dibuang di sana). */
+    private fun handleScreenVisual(intent: Intent) {
+        if (characterView == null) return
+        if (!OverlayPrefs.isScreenAwarenessEnabled(this) ||
+            !OverlayPrefs.isScreenVisualEnabled(this) ||
+            OverlayPrefs.isScreenCapturePaused(this)
+        ) return
+
+        val packageName = intent.getStringExtra(EXTRA_SCREEN_PACKAGE).orEmpty()
+        if (packageName.isBlank() || screenDetector.isSensitive(packageName)) return
+
+        val labels = intent.getStringArrayExtra(EXTRA_SCREEN_LABELS).orEmpty().mapNotNull { raw ->
+            val parts = raw.split('|', limit = 2)
+            val name = parts.firstOrNull().orEmpty().trim()
+            val confidence = parts.getOrNull(1)?.toFloatOrNull() ?: 0f
+            name.takeIf { it.isNotBlank() }?.let { VisualLabel(it, confidence) }
+        }
+        if (labels.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        if (currentActivity == HikariActivity.TALK || now - lastUserTalkAt < USER_TALK_QUIET_MS) return
+        if (!screenCommentEngine.canReact("visual", now, SCREEN_COMMENT_GAP_MS)) return
+
+        val app = screenDetector.currentApp(now)?.takeIf { it.packageName == packageName }
+        val reaction = screenCommentEngine.commentForVisual(labels, app, now) ?: return
+        screenCommentEngine.note("visual", reaction.comment, now)
+        applyScreenReaction(reaction)
+    }
+
+    private fun applyScreenReaction(reaction: ScreenReaction) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (reaction.activity != currentActivity) {
+            val decision = behaviorScheduler.decisionFor(reaction.activity, stats, hour).copy(
+                cause = reaction.cause,
+                result = reaction.result,
+                durationMs = reaction.durationMs,
+                speak = false
+            )
+            applyDecision(decision, manual = true)
+        }
+        showBubble(reaction.comment, durationMs = reaction.durationMs)
+        showTemporaryExpression(reaction.expression, reaction.durationMs)
+        debugCause = reaction.cause
+        debugResult = reaction.result
+        lastBubbleAt = System.currentTimeMillis()
+        OverlayPrefs.saveLastMessage(this, reaction.comment)
+    }
+
+    /**
+     * Dipanggil hanya setelah AI berhasil mengenali makanan. Makanan tidak dikenal / AI gagal
+     * tidak pernah sampai ke sini, jadi Hunger tidak naik tanpa alasan.
+     */
+    private fun handleFoodFeed(intent: Intent) {
+        val categoryName = intent.getStringExtra(EXTRA_FOOD_CATEGORY).orEmpty()
+        val category = try {
+            FoodCategory.valueOf(categoryName)
+        } catch (_: Exception) {
+            FoodCategory.UNKNOWN
+        }
+        if (category == FoodCategory.UNKNOWN) {
+            showBubble("Hmm... Hikari belum yakin itu makanan.")
+            return
+        }
+
+        val label = intent.getStringExtra(EXTRA_FOOD_LABEL)
+            ?.takeIf { it.isNotBlank() }
+            ?: category.displayName
+        val favorite = intent.getBooleanExtra(EXTRA_FOOD_FAVORITE, false)
+        val result = FoodRecognitionResult(
+            status = RecognitionStatus.SUCCESS,
+            label = label,
+            category = category,
+            confidence = intent.getFloatExtra(EXTRA_FOOD_CONFIDENCE, 0f),
+            source = intent.getStringExtra(EXTRA_FOOD_SOURCE).orEmpty().ifBlank { "unknown" }
+        )
+        val reaction = EmotionEngine.forFood(result, favorite, stats)
+
+        stats = NeedsSystem.feed(stats, category, favorite)
+        OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
+        enterActivity(HikariActivity.EAT, manual = true)
+        showBubble(reaction.bubble, durationMs = 4_200L)
+        if (reaction.hearts.isNotBlank()) showHearts(reaction.hearts)
+
+        // Animasi makan lebih dulu, lalu ekspresi sesuai makanannya.
+        serviceScope.launch {
+            delay(1_200L)
+            showTemporaryExpression(reaction.expression, 2_400L)
+        }
+    }
+
+    private fun bumpInteraction(
+        funDelta: Int = 0, affectionDelta: Int = 0, moodDelta: Int = 0,
+        energyDelta: Int = 0, persist: Boolean = true
+    ) {
+        stats = stats.copy(
+            funLevel = (stats.funLevel + funDelta).coerceIn(0, 100),
+            affection = (stats.affection + affectionDelta).coerceIn(0, 100),
+            mood = (stats.mood + moodDelta).coerceIn(0, 100),
+            energy = (stats.energy + energyDelta).coerceIn(0, 100)
+        ).clamped()
+        OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
+        if (persist) { saveStats(); updateUi() }
+    }
+
+    private fun pickTapLine(): String = when {
+        stats.hunger < 30 -> "Aku lapar nih... bisa feed aku?"
+        stats.funLevel < 30 -> "Aku bosan... ayo play bareng!"
+        stats.energy < 30 -> "Aku capek... butuh rest."
+        else -> brain.spontaneousLine(stats)
+    }
+
+    private fun startTickLoop() {
+        tickJob?.cancel()
+        tickJob = serviceScope.launch {
+            while (isActive) {
+                delay(60_000)
+                applyPeriodicDecay()
+
+                val now = System.currentTimeMillis()
+                val cal = Calendar.getInstance()
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                var justReactedToTime = false
+                // Reaksi terhadap perubahan waktu, tapi jangan potong pembicaraan pengguna.
+                if (currentActivity != HikariActivity.TALK && now - lastUserTalkAt > 15_000L) {
+                    val decision = behaviorScheduler.detectPhaseChange(hour, stats, now)
+                    if (decision != null) {
+                        if (decision.activity == HikariActivity.WAKE_UP) {
+                            OverlayPrefs.setLastWakeDay(
+                                this@OverlayService,
+                                cal.get(Calendar.DAY_OF_YEAR)
+                            )
+                        }
+                        applyDecision(decision, manual = false)
+                        justReactedToTime = true
+                    }
+                }
+                if (!justReactedToTime) maybeSpontaneous()
+            }
+        }
+    }
+
+    private fun startAutoWalk() {
+        if (walkJob?.isActive == true) {
+            isWalking = true
+            hudView?.findViewById<Button>(R.id.btnWalk)?.text = "⏹"
+            return
+        }
+        isWalking = true
+        hudView?.findViewById<Button>(R.id.btnWalk)?.text = "⏹"
+        walkJob = serviceScope.launch {
+            var step = 0
+            while (isActive && isWalking) {
+                delay(45)
+                val view = characterView ?: continue
+                val params = characterParams ?: continue
+                val character = characterContainer() ?: continue
+                if (currentActivity != HikariActivity.WALK || isDragging ||
+                    System.currentTimeMillis() < autoWalkPausedUntil
+                ) continue
+
+                val screenW = resources.displayMetrics.widthPixels
+                val width = view.width.takeIf { it > 0 } ?: dp(140)
+                val maxX = (screenW - width).coerceAtLeast(0)
+                var nextX = params.x + walkDirection * 3
+                if (nextX <= 0) {
+                    nextX = 0
+                    walkDirection = 1
+                } else if (nextX >= maxX) {
+                    nextX = maxX
+                    walkDirection = -1
+                }
+                params.x = nextX
+
+                if (!isJumping && use3DFallback) {
+                    character.scaleX = walkDirection.toFloat()
+                    character.translationY = sin(step * 0.35).toFloat() * 4f
+                    character.rotation = sin(step * 0.18).toFloat() * 1.5f
+                }
+
+                try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+                step++
+                if (step % 250 == 0) {
+                    OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                }
+            }
+        }
+    }
+
+    private fun stopAutoWalk() {
+        isWalking = false
+        isJumping = false
+        walkJob?.cancel()
+        walkJob = null
+        hudView?.findViewById<Button>(R.id.btnWalk)?.text = "🚶"
+        if (use3DFallback) {
+            characterContainer()?.let { character ->
+                character.animate().cancel()
+                character.translationY = 0f
+                character.rotationY = 0f
+                character.rotationX = 0f
+                character.rotation = 0f
+                character.scaleX = 1f
+                character.scaleY = 1f
+                character.cameraDistance = 12f * resources.displayMetrics.density
+            }
+        }
+        restoreExpression()
+    }
+
+    private fun applyDecaySinceLast() {
+        val now = System.currentTimeMillis()
+        val last = OverlayPrefs.getLastDecay(this)
+        if (last == 0L) { OverlayPrefs.saveLastDecay(this, now); return }
+        val minutes = ((now - last) / 60_000L).toInt().coerceAtLeast(0)
+        val steps = (minutes / 15).coerceAtMost(24)
+        if (steps > 0) {
+            stats = stats.copy(
+                hunger = (stats.hunger - steps * 2).coerceAtLeast(0),
+                funLevel = (stats.funLevel - steps * 2).coerceAtLeast(0),
+                energy = (stats.energy - steps).coerceAtLeast(0),
+                mood = (stats.mood - steps).coerceAtLeast(0)
+            ).clamped()
+            saveStats()
+        }
+        OverlayPrefs.saveLastDecay(this, now)
+    }
+
+    private fun applyPeriodicDecay() {
+        stats = stats.copy(
+            hunger = (stats.hunger - 1).coerceAtLeast(0),
+            funLevel = (stats.funLevel - 1).coerceAtLeast(0),
+            energy = (stats.energy - 1).coerceAtLeast(0),
+            mood = if (stats.hunger < 20 || stats.funLevel < 20) (stats.mood - 2).coerceAtLeast(0) else stats.mood
+        ).clamped()
+        OverlayPrefs.saveLastDecay(this, System.currentTimeMillis())
+        saveStats()
+        updateUi()
+    }
+
+    private fun maybeSpontaneous() {
+        val now = System.currentTimeMillis()
+        val lastInteraction = OverlayPrefs.getLastInteraction(this)
+        val idleMinutes = if (lastInteraction == 0L) 99 else ((now - lastInteraction) / 60_000L)
+        val chance = when {
+            stats.hunger < 25 || stats.funLevel < 25 || stats.energy < 25 -> 45
+            idleMinutes > 10 -> 35
+            else -> 15
+        }
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (random.nextInt(100) < chance &&
+            behaviorScheduler.shouldSpeak(now, lastBubbleAt, hour)
+        ) {
+            val line = brain.spontaneousLine(stats)
+            showBubble(line)
+            OverlayPrefs.saveLastMessage(this, line)
+        }
+    }
+
+    private fun showBubble(text: String, durationMs: Long = 3_200) {
+        val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
+        lastBubbleAt = System.currentTimeMillis()
+        bubble.text = text
+        bubble.visibility = View.VISIBLE
+        bubbleJob?.cancel()
+        bubbleJob = serviceScope.launch {
+            delay(durationMs)
+            bubble.visibility = View.GONE
+        }
+    }
+
+    /** Perbarui bubble tanpa memulai timer sembunyi (dipakai saat streaming). */
+    private fun updateBubbleText(text: String) {
+        val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
+        if (text.isBlank()) return
+        lastBubbleAt = System.currentTimeMillis()
+        bubbleJob?.cancel()
+        bubble.text = text
+        bubble.visibility = View.VISIBLE
+    }
+
+    private fun updateUi() {
+        val view = hudView ?: return
+        view.findViewById<TextView>(R.id.statusText).text =
+            "Hikari • ${currentActivity.label} • ♥${stats.affection}%"
+        view.findViewById<ProgressBar>(R.id.barHunger).progress = stats.hunger
+        view.findViewById<ProgressBar>(R.id.barFun).progress = stats.funLevel
+        view.findViewById<ProgressBar>(R.id.barEnergy).progress = stats.energy
+        view.findViewById<TextView>(R.id.labelHunger).text = "Hunger ${stats.hunger}%"
+        view.findViewById<TextView>(R.id.labelFun).text = "Fun ${stats.funLevel}%"
+        view.findViewById<TextView>(R.id.labelEnergy).text = "Energy ${stats.energy}%"
+        restoreExpression()
+    }
+
+    private fun expressionFor(mood: CharacterMood): String = when (mood) {
+        CharacterMood.HUNGRY -> "hungry"
+        CharacterMood.SLEEPY -> "sleepy"
+        CharacterMood.HAPPY, CharacterMood.PLAYFUL -> "happy"
+        CharacterMood.TALKING -> "talk"
+        CharacterMood.THINKING -> "think"
+        else -> "idle"
+    }
+
+    private fun visualFor(activity: HikariActivity): String =
+        if (activity == HikariActivity.IDLE) {
+            expressionFor(stats.dominantMood())
+        } else {
+            behaviorScheduler.transitionFor(activity)
+        }
+
+    private fun restoreExpression(force: Boolean = false) {
+        if (!force && System.currentTimeMillis() < expressionLockUntil) return
+        setExpression(visualFor(currentActivity))
+    }
+
+    private fun startActivityLoop() {
+        activityJob?.cancel()
+        activityJob = serviceScope.launch {
+            while (isActive) {
+                delay(120)
+                if (characterView == null) continue
+                if (System.currentTimeMillis() >= activityEndsAt) {
+                    val now = System.currentTimeMillis()
+                    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    applyDecision(behaviorScheduler.decide(stats, hour, now), manual = false)
+                    continue
+                }
+                advanceActivityFrame()
+            }
+        }
+    }
+
+    /** Entry point untuk aksi manual (tombol HUD, chat, makan, dan sejenisnya). */
+    private fun enterActivity(activity: HikariActivity, manual: Boolean) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        applyDecision(behaviorScheduler.decisionFor(activity, stats, hour), manual = manual)
+    }
+
+    /**
+     * Satu tempat menerapkan keputusan scheduler: durasi, efek kebutuhan, aksi 3D,
+     * bubble transisi, dan pencatatan anti-pengulangan.
+     */
+    private fun applyDecision(decision: BehaviorScheduler.Decision, manual: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        val activity = decision.activity
+
+        // Ekspresi sementara (misal reaksi makan) tidak boleh ditimpa aktivitas otomatis.
+        if (manual) expressionLockUntil = 0L
+
+        currentActivity = activity
+        activityEndsAt = nowMs + decision.durationMs
+        activityFrame = 0
+        debugCause = decision.cause
+        debugResult = decision.result
+
+        behaviorScheduler.note(activity, nowMs)
+        stats = activityBrain.effects(activity, stats)
+        if (manual || activity == HikariActivity.EAT ||
+            activity == HikariActivity.GREET || activity == HikariActivity.WAKE_UP
+        ) {
+            OverlayPrefs.saveLastInteraction(this, nowMs)
+        }
+        saveStats()
+
+        if (activity == HikariActivity.WALK) startAutoWalk() else stopAutoWalk()
+
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val maySpeak = manual || activity == HikariActivity.WAKE_UP ||
+            (decision.speak && behaviorScheduler.shouldSpeak(nowMs, lastBubbleAt, hour))
+        if (maySpeak) showBubble(lineFor(activity))
+
+        updateUi()
+    }
+
+    private fun advanceActivityFrame() {
+        if (isJumping || isDragging || currentActivity == HikariActivity.WALK) return
+        activityFrame++
+        restoreExpression()
+
+        // 3D sudah punya animasi sendiri: jangan sentuh transform container WebGL.
+        if (!use3DFallback) return
+        val character = characterContainer() ?: return
+        val (bob, tilt) = when (currentActivity) {
+            HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ,
+            HikariActivity.SLEEPY, HikariActivity.DAYDREAM, HikariActivity.WAIT -> 0f to 0f
+            HikariActivity.DANCE -> 3f to sin(activityFrame * 0.3).toFloat() * 8f
+            HikariActivity.WAVE, HikariActivity.GREET -> 2f to sin(activityFrame * 0.35).toFloat() * 5f
+            HikariActivity.EXERCISE -> 3f to sin(activityFrame * 0.4).toFloat() * 4f
+            HikariActivity.JUMP, HikariActivity.WAKE_UP -> 2f to 0f
+            HikariActivity.LOOK_AROUND -> 1f to sin(activityFrame * 0.10).toFloat() * 3f
+            HikariActivity.SING -> 2f to sin(activityFrame * 0.22).toFloat() * 3f
+            else -> 2f to sin(activityFrame * 0.18).toFloat() * 1.5f
+        }
+        character.translationY = sin(activityFrame * 0.25).toFloat() * bob
+        character.rotation = tilt
+    }
+
+    private fun lineFor(activity: HikariActivity): String = when (activity) {
+        HikariActivity.IDLE -> pick("Aku lagi santai~", "Hmm... apa ya yang menarik?", "Diem-diem aja nih.")
+        HikariActivity.WALK -> pick("Aku jalan-jalan dulu ya~", "Jalan-jalan bikin mood bagus!")
+        HikariActivity.EAT -> pick("Nyam~ makasih makanannya!", "Laper banget tadi, hahap~ 🍙")
+        HikariActivity.DRINK -> pick("Gluk gluk~ segar!", "Minum dulu, biar nggak haus.")
+        HikariActivity.SLEEP -> pick("Zzz... aku ngantuk...", "Tidur sebentar ya... 😴")
+        HikariActivity.PLAY -> pick("Yay! Main bareng seru banget~", "Wah, ini baru namanya main!")
+        HikariActivity.DANCE -> pick("Gebrak! Aku lagi nari~ 💃", "Lihat aku nari, keren kan?")
+        HikariActivity.READ -> pick("Aku lagi baca buku, shh~", "Cerita ini menarik banget...")
+        HikariActivity.SIT -> pick("Aku duduk sebentar ya~", "Duduk sambil mikir...")
+        HikariActivity.WAVE -> pick("Hai hai~ 👋", "Halo! Senang ketemu kamu!")
+        HikariActivity.CLEAN -> pick("Aku bersih-bersih dulu~", "Rapi itu penting!")
+        HikariActivity.EXERCISE -> pick("Satu, dua, tiga! Semangat~", "Aku olahraga biar kuat!")
+        HikariActivity.THINK -> pick("Hmm... mikir dulu...", "Aku lagi mikir sesuatu.")
+        HikariActivity.TALK -> pick("Aku dengerin kamu~", "Ceritain dong!")
+        HikariActivity.JUMP -> pick("Hop!~", "Weeee~!")
+
+        // Autonomous Daily Life System
+        HikariActivity.WAKE_UP -> pick("Wah, pagi sudah~ Aku bangun!", "Zzz... eh, sudah bangun nih ☀️")
+        HikariActivity.SLEEPY -> pick("Kantuk... sebentar ya 😴", "Mataku berat nih...")
+        HikariActivity.LOOK_AROUND -> pick("Hmm, ada apa ya di sekitar?", "Aku lihat-lihat dulu~")
+        HikariActivity.SING -> pick("Lalala~ 🎵", "Lagu apa ya yang enak...")
+        HikariActivity.DAYDREAM -> pick("...Hikari melamun sebentar~", "Bayanganku kemana ya...")
+        HikariActivity.WAIT -> pick("Aku tunggu kamu di sini~", "Santai dulu, aku menunggu.")
+        HikariActivity.GREET -> pick("Halo! Senang ketemu kamu~ 👋", "Hai hai~!")
+    }
+
+    private fun pick(vararg lines: String): String = lines[random.nextInt(lines.size)]
+
+    private fun fallbackDrawableFor(action: String): Int = when (action) {
+        "walk" -> R.drawable.hikari_walk1
+        "eat" -> R.drawable.hikari_eat
+        "drink" -> R.drawable.hikari_drink
+        "sleep" -> R.drawable.hikari_sleep
+        "sleepy" -> R.drawable.hikari_sleepy
+        "play", "happy" -> R.drawable.hikari_happy
+        "dance" -> R.drawable.hikari_dance
+        "read" -> R.drawable.hikari_read
+        "sit" -> R.drawable.hikari_sit
+        "wave" -> R.drawable.hikari_wave
+        "clean" -> R.drawable.hikari_clean
+        "exercise" -> R.drawable.hikari_exercise
+        "think" -> R.drawable.hikari_think
+        "talk" -> R.drawable.hikari_talk
+        "jump" -> R.drawable.hikari_jump
+        "hungry" -> R.drawable.hikari_hungry
+        "wakeup" -> R.drawable.hikari_happy
+        "lookaround", "wait" -> R.drawable.hikari_idle
+        "sing" -> R.drawable.hikari_happy
+        "daydream" -> R.drawable.hikari_think
+        else -> R.drawable.hikari_idle
+    }
+
+    private fun setExpression(action: String) {
+        if (currentExpression == action) return
+        currentExpression = action
+        if (use3DFallback) {
+            characterView?.findViewById<ImageView>(R.id.characterFallback)
+                ?.setImageResource(fallbackDrawableFor(action))
+            return
+        }
+        sendToCharacter("setAction", action)
+    }
+
+    private fun startBlinkLoop() {
+        blinkJob?.cancel()
+        // 3D model plays full animation clips; blink is handled by model animations where available.
+        // Keep loop minimal to avoid interrupting current clip.
+    }
+
+    private fun showTemporaryExpression(action: String, durationMs: Long) {
+        expressionJob?.cancel()
+        expressionLockUntil = System.currentTimeMillis() + durationMs
+        setExpression(action)
+        expressionJob = serviceScope.launch {
+            delay(durationMs)
+            expressionLockUntil = 0L
+            restoreExpression(force = true)
+        }
+    }
+
+    private fun moodLabel(): String = when (stats.dominantMood()) {
+        CharacterMood.HUNGRY -> "lapar"
+        CharacterMood.BORED -> "bosan"
+        CharacterMood.SLEEPY -> "ngantuk"
+        CharacterMood.PLAYFUL -> "playful"
+        CharacterMood.HAPPY -> "ceria"
+        CharacterMood.THINKING -> "mikir"
+        CharacterMood.TALKING -> "ngobrol"
+        else -> "idle"
+    }
+
+    private fun applyHudExpanded(expanded: Boolean) {
+        val view = hudView ?: return
+        view.findViewById<View>(R.id.hudPanel).visibility =
+            if (expanded) View.VISIBLE else View.GONE
+        OverlayPrefs.setMinimized(this, !expanded)
+    }
+
+    private fun playJumpAnimation(target: View) {
+        // Animasi View hanya dipakai fallback 2D. WebGL tidak boleh di-transform (glit).
+        if (!use3DFallback) return
+        target.animate().cancel()
+        isJumping = true
+        val baseScaleX = if (walkDirection < 0) -1f else 1f
+        val baseCameraDistance = 12f * resources.displayMetrics.density
+        target.cameraDistance = baseCameraDistance * 1.15f
+        target.animate().scaleX(baseScaleX * 1.12f).scaleY(0.88f).rotationX(8f).setDuration(90).withEndAction {
+            target.animate()
+                .translationY(-90f)
+                .scaleX(baseScaleX * 0.95f).scaleY(1.08f)
+                .rotationX(-20f).rotationY(baseScaleX * 12f)
+                .setDuration(230)
+                .withEndAction {
+                    target.animate()
+                        .translationY(0f)
+                        .rotationX(0f).rotationY(0f)
+                        .scaleX(baseScaleX * 1.1f).scaleY(0.9f)
+                        .setDuration(210)
+                        .withEndAction {
+                            target.animate()
+                                .scaleX(baseScaleX).scaleY(1f)
+                                .rotationX(0f).rotationY(0f).rotation(0f)
+                                .setDuration(120)
+                                .withEndAction {
+                                    target.cameraDistance = baseCameraDistance
+                                    isJumping = false
+                                }
+                                .start()
+                        }.start()
+                }.start()
+        }.start()
+    }
+
+    private fun attachDrag(target: View, root: View, params: WindowManager.LayoutParams) {
+        var initialX = 0
+        var initialY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var moved = false
+
+        val dragListener = View.OnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x; initialY = params.y
+                    touchX = event.rawX; touchY = event.rawY
+                    moved = false; isDragging = true
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - touchX).toInt()
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                    params.x = initialX + dx
+                    params.y = initialY + dy
+                    windowManager?.updateViewLayout(root, params)
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                    autoWalkPausedUntil = System.currentTimeMillis() + 2500
+                    OverlayPrefs.savePosition(this@OverlayService, params.x, params.y)
+                    if (!moved && event.actionMasked == MotionEvent.ACTION_UP) {
+                        target.performClick()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        target.setOnTouchListener(dragListener)
+        root.findViewById<View>(R.id.characterBubble)?.setOnTouchListener(dragListener)
+    }
+
+    private fun saveStats() { OverlayPrefs.saveStats(this, stats) }
+
+    private fun stopOverlay() {
+        if (voiceEnginesReady) {
+            speech.cancel()
+            voiceEngine.stop()
+            speechSpeaking = false
+        }
+        closeChatBar(cancelListening = false)
+        tickJob?.cancel(); tickJob = null
+        blinkJob?.cancel(); blinkJob = null
+        bubbleJob?.cancel(); bubbleJob = null
+        activityJob?.cancel(); activityJob = null
+        screenJob?.cancel(); screenJob = null
+        lastScreenPackage = ""
+        debugJob?.cancel(); debugJob = null
+        flingJob?.cancel(); flingJob = null
+        expressionJob?.cancel(); expressionJob = null
+        stopAutoWalk()
+        characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        hudView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        characterView = null
+        characterParams = null
+        hudView = null
+        windowManager = null
+        isRunning = false
+    }
+
+    override fun onDestroy() {
+        saveStats()
+        stopOverlay()
+        if (voiceEnginesReady) {
+            speech.destroy()
+            voiceEngine.shutdown()
+        }
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+}

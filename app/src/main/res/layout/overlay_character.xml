@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlayRoot"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/characterBubble"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/overlay_bubble_bg"
+        android:maxWidth="180dp"
+        android:paddingLeft="10dp"
+        android:paddingTop="6dp"
+        android:paddingRight="10dp"
+        android:paddingBottom="6dp"
+        android:text="@string/hikari_greeting"
+        android:textColor="@color/white"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/characterContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@android:color/transparent">
+
+        <ImageView
+            android:id="@+id/characterFallback"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:adjustViewBounds="true"
+            android:background="@android:color/transparent"
+            android:contentDescription="@string/hikari_character"
+            android:scaleType="fitCenter"
+            android:src="@drawable/hikari_idle"
+            android:visibility="gone" />
+
+        <WebView
+            android:id="@+id/characterWebView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/characterHearts"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="2dp"
+            android:clickable="false"
+            android:focusable="false"
+            android:shadowColor="#FF000000"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:shadowRadius="2"
+            android:text="♥"
+            android:textColor="#FFFF6FA8"
+            android:textSize="24sp"
+            android:visibility="gone" />
+
+        <!-- Transparent touch layer so overlay drag/tap/pinch works over WebView -->
+        <View
+            android:id="@+id/characterTouch"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="true"
+            android:contentDescription="@string/hikari_character"
+            android:focusable="false" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/characterDebug"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:background="#AA000000"
+        android:clickable="false"
+        android:focusable="false"
+        android:maxWidth="220dp"
+        android:padding="4dp"
+        android:textColor="#FF8CE8FF"
+        android:textSize="9sp"
+        android:visibility="gone" />
+
+</LinearLayout>

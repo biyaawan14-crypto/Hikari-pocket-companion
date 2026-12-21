@@ -128,10 +128,33 @@ def provider_from_key(key):
     return None
 
 
-def candidates(values):
-    """Daftar (provider, url, [model], key, nama_var) yang akan dicoba, urut prioritas."""
-    keys = {k: v for k, v in values.items() if k.endswith("_API_KEY") and len(v) >= 16}
-    chosen = (values.get("HIKARI_VISION_PROVIDER") or values.get("PROVIDER") or "").lower()
+VISION_HINT = re.compile(r"(?i)(vision|vl\b|-vl-|4o|gpt-4\.1|gpt-5|gemini|llama-4|claude|pixtral|qwen.*vl|glm-4\.?5?v|omni|multimodal)")
+
+
+def active_provider(values):
+    """Provider yang sedang dipakai AI Agent (AI_PROVIDER di konfigurasinya)."""
+    return (values.get("HIKARI_VISION_PROVIDER") or values.get("AI_PROVIDER")
+            or values.get("PROVIDER") or "").lower()
+
+
+def list_models(url, api_key):
+    """Ambil daftar model dari endpoint /models (OpenAI-compatible); kosong bila gagal."""
+    base = url.rstrip("/")
+    if base.endswith("/chat/completions"):
+        base = base[: -len("/chat/completions")]
+    try:
+        data = call_curl(base + "/models", api_key, None)
+        return [str(m.get("id")) for m in data.get("data", []) if m.get("id")]
+    except Exception:
+        return []
+
+
+def candidates(values, discover=True):
+    """Daftar (provider, url, [model], key, nama_var) yang akan dicoba, urut prioritas.
+    Provider aktif AI Agent selalu dicoba duluan."""
+    keys = {k: v for k, v in values.items() if k.endswith("_API_KEY") and len(v) >= 8}
+    chosen = active_provider(values)
+    base_url = values.get("CUSTOM_URL") or values.get("AI_BASE_URL") or ""
     out = []
 
     def add(provider, var):
@@ -139,16 +162,28 @@ def candidates(values):
         if not key:
             return
         provider = provider or provider_from_key(key) or ""
+        own_model = values.get(provider.upper() + "_MODEL") or (
+            values.get("AI_MODEL") or values.get("MODEL") if provider == chosen else None)
         if provider in PROVIDERS:
             url, models = PROVIDERS[provider]
-        elif provider == "custom" or values.get("CUSTOM_URL"):
-            url = values.get("CUSTOM_URL", "")
-            if url and not url.rstrip("/").endswith("chat/completions"):
+            models = list(models)
+        elif provider == "deepseek":
+            return  # DeepSeek belum bisa membaca gambar
+        elif provider == "custom" or (provider == chosen and base_url):
+            url = base_url
+            if not url:
+                return
+            if not url.rstrip("/").endswith("chat/completions"):
                 url = url.rstrip("/") + "/chat/completions"
-            models = [m for m in (values.get("CUSTOM_MODEL"), values.get("MODEL")) if m]
-            provider = "custom"
+            models = []
+            if discover:
+                ids = list_models(url, key)
+                models = [m for m in ids if VISION_HINT.search(m)][:6]
+            provider = provider or "custom"
         else:
             return
+        if own_model and VISION_HINT.search(own_model):
+            models = [own_model] + [m for m in models if m != own_model]
         url = values.get("HIKARI_VISION_URL") or url
         first = values.get("HIKARI_VISION_MODEL")
         if first:
@@ -158,6 +193,11 @@ def candidates(values):
 
     if chosen:
         add(chosen, chosen.upper() + "_API_KEY")
+        if chosen == "custom" and not out:
+            for var in keys:
+                if var not in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY",
+                               "DEEPSEEK_API_KEY", "CLAUDE_API_KEY", "ELEVENLABS_API_KEY"):
+                    add("custom", var)
     for var in sorted(keys):
         base = var[: -len("_API_KEY")].lower()
         add(base if base in PROVIDERS or base == "custom" else None, var)
@@ -172,11 +212,10 @@ def call_curl(url, api_key, payload):
             fh.write("Authorization: Bearer " + api_key + "\n")
             fh.write("Content-Type: application/json\n")
         os.chmod(header_file, 0o600)
-        proc = subprocess.run(
-            ["curl", "-sS", "--max-time", "35", "-X", "POST", url,
-             "-H", "@" + header_file, "--data-binary", "@-", "-w", "\n%{http_code}"],
-            input=payload, capture_output=True, timeout=40,
-        )
+        cmd = ["curl", "-sS", "--max-time", "35", url, "-H", "@" + header_file, "-w", "\n%{http_code}"]
+        if payload is not None:
+            cmd += ["-X", "POST", "--data-binary", "@-"]
+        proc = subprocess.run(cmd, input=payload or b"", capture_output=True, timeout=40)
     finally:
         try:
             os.remove(header_file)
@@ -242,8 +281,11 @@ def main():
         if not options:
             print("key AI Agent TIDAK ditemukan.")
             print("file konfigurasi yang dicek:", ", ".join(short(p) for p in agent_config_files()) or "(tidak ada)")
-            print("provider di konfigurasi:", values.get("PROVIDER", "(tidak terbaca)"))
+            print("provider aktif AI Agent:", active_provider(values) or "(tidak terbaca)")
+            print("nama key di konfigurasi:", ", ".join(k for k in values if k.endswith("_API_KEY")) or "-")
             return 3
+        host = re.sub(r"^https?://([^/]+).*$", r"\1", values.get("AI_BASE_URL", "")) or "-"
+        print(f"provider aktif AI Agent: {active_provider(values) or '(tidak terbaca)'} (alamat custom: {host})")
         for provider, url, models, _key, var in options:
             print(f"siap: {provider} ({var} dari {short(source.get(var, '?'))})")
             print(f"      model: {', '.join(models)}")

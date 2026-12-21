@@ -57,6 +57,7 @@ import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.HikariActivity
+import com.hikari.pocketcompanion.model.ScreenCategory
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.ui.FoodActivity
@@ -527,7 +528,7 @@ class OverlayService : Service() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupCharacterWebView(webView: WebView) {
-        // Serve assets lewat origin https agar import ES module model-viewer tidak diblokir CORS file://.
+        // Aset (three.js, mesin karakter, hikari.glb) dilayani lewat origin https appassets.
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -1610,6 +1611,10 @@ class OverlayService : Service() {
                 if (behaviorScheduler.phase(hour) == BehaviorScheduler.TimePhase.NIGHT) continue
 
                 val app = screenDetector.currentApp(now) ?: continue
+                // Keluar dari aplikasi video: berhenti nonton, berdiri lagi.
+                if (currentActivity == HikariActivity.WATCH && app.category != ScreenCategory.VIDEO) {
+                    enterActivity(HikariActivity.IDLE, manual = true)
+                }
                 if (app.packageName == lastScreenPackage) continue
                 lastScreenPackage = app.packageName
 
@@ -1618,6 +1623,13 @@ class OverlayService : Service() {
                     app.packageName == pkg || app.packageName.startsWith("$pkg.")
                 }
                 if (!isAllowed) continue
+                // TikTok/YouTube dkk: Hikari balik badan dan ikut nonton walau komentar sedang jeda.
+                if (app.category == ScreenCategory.VIDEO && currentActivity != HikariActivity.WATCH &&
+                    !screenCommentEngine.canReact("app:${app.packageName}", now, SCREEN_COMMENT_GAP_MS)
+                ) {
+                    enterActivity(HikariActivity.WATCH, manual = true)
+                    continue
+                }
                 if (!screenCommentEngine.canReact("app:${app.packageName}", now, SCREEN_COMMENT_GAP_MS)) continue
 
                 val reaction = screenCommentEngine.commentForApp(app, now) ?: continue
@@ -2040,7 +2052,7 @@ class OverlayService : Service() {
         if (!use3DFallback) return
         val character = characterContainer() ?: return
         val (bob, tilt) = when (currentActivity) {
-            HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ,
+            HikariActivity.SLEEP, HikariActivity.SIT, HikariActivity.READ, HikariActivity.WATCH,
             HikariActivity.SLEEPY, HikariActivity.DAYDREAM, HikariActivity.WAIT -> 0f to 0f
             HikariActivity.DANCE -> 3f to sin(activityFrame * 0.3).toFloat() * 8f
             HikariActivity.WAVE, HikariActivity.GREET -> 2f to sin(activityFrame * 0.35).toFloat() * 5f
@@ -2064,6 +2076,7 @@ class OverlayService : Service() {
         HikariActivity.DANCE -> pick("Gebrak! Aku lagi nari~ 💃", "Lihat aku nari, keren kan?")
         HikariActivity.READ -> pick("Aku lagi baca buku, shh~", "Cerita ini menarik banget...")
         HikariActivity.SIT -> pick("Aku duduk sebentar ya~", "Duduk sambil mikir...")
+        HikariActivity.WATCH -> pick("Aku ikut nonton ya~", "Wah, seru nih~")
         HikariActivity.WAVE -> pick("Hai hai~ 👋", "Halo! Senang ketemu kamu!")
         HikariActivity.CLEAN -> pick("Aku bersih-bersih dulu~", "Rapi itu penting!")
         HikariActivity.EXERCISE -> pick("Satu, dua, tiga! Semangat~", "Aku olahraga biar kuat!")
@@ -2381,6 +2394,8 @@ class OverlayService : Service() {
     }
 
     private fun onHikariSpeakingChanged(speaking: Boolean) {
+        // Mulut 3D bergerak selama suara Hikari diputar.
+        sendToCharacter("setTalking", if (speaking) "1" else "0")
         if (conversationMode) {
             refreshLiveLabel()
             if (speaking) {

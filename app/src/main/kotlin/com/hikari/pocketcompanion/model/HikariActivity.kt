@@ -28,5 +28,8 @@ enum class HikariActivity(val label: String, val durationMs: Long) {
     SING("bern yanyi", 6_500L),
     DAYDREAM("melamun", 7_500L),
     WAIT("menunggu", 10_000L),
-    GREET("menyapa", 3_500L)
+    GREET("menyapa", 3_500L),
+
+    // Ikut nonton saat User membuka TikTok/YouTube (balik badan, jongkok menghadap layar).
+    WATCH("nonton", 10L * 60 * 1000)
 }

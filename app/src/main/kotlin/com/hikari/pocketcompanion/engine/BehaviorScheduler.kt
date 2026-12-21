@@ -247,6 +247,7 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
         HikariActivity.DANCE -> "dance"
         HikariActivity.READ -> "read"
         HikariActivity.SIT -> "sit"
+        HikariActivity.WATCH -> "watch"
         HikariActivity.WAVE -> "wave"
         HikariActivity.CLEAN -> "clean"
         HikariActivity.EXERCISE -> "exercise"
@@ -311,6 +312,7 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
             HikariActivity.DAYDREAM,
             HikariActivity.LOOK_AROUND,
             HikariActivity.SIT,
+            HikariActivity.WATCH,
             HikariActivity.READ,
             HikariActivity.IDLE -> false
             else -> random.nextInt(100) < 25
@@ -351,6 +353,7 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
         HikariActivity.SING -> "mood ceria, ingin bernyanyi"
         HikariActivity.DAYDREAM -> "pikiran melayang sejenak"
         HikariActivity.SIT -> "istirahat duduk santai"
+        HikariActivity.WATCH -> "User membuka aplikasi video"
         HikariActivity.READ -> "butuh aktivitas tenang"
         HikariActivity.DANCE -> "mood tinggi, ingin menari"
         HikariActivity.WALK -> "jalan-jalan sebentar"
@@ -374,6 +377,7 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
         HikariActivity.SING -> "Fun naik, mood naik"
         HikariActivity.READ -> "Fun naik, tenang"
         HikariActivity.SIT -> "Energy pulih perlahan"
+        HikariActivity.WATCH -> "Fun naik, ikut nonton"
         HikariActivity.LOOK_AROUND -> "Fun naik sedikit"
         HikariActivity.DAYDREAM -> "Mood lebih tenang"
         HikariActivity.WAIT -> "Affection naik sedikit"

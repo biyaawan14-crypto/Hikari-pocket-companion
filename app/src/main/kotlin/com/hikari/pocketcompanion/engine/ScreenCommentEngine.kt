@@ -89,7 +89,7 @@ class ScreenCommentEngine(private val random: Random = Random.Default) {
         note(key, comment, nowMs)
 
         val (activity, expression) = when (category) {
-            ScreenCategory.VIDEO -> HikariActivity.SIT to "sit"
+            ScreenCategory.VIDEO -> HikariActivity.WATCH to "watch"
             ScreenCategory.GAME -> HikariActivity.PLAY to "cheer"
             ScreenCategory.READING -> HikariActivity.READ to "read"
             ScreenCategory.MESSAGING -> HikariActivity.IDLE to "idle"

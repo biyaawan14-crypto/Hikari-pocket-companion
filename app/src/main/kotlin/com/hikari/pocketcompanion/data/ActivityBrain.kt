@@ -80,6 +80,7 @@ class ActivityBrain(private val random: Random = Random.Default) {
             funLevel = stats.funLevel + 10, energy = stats.energy - 2, mood = stats.mood + 4
         )
         HikariActivity.SIT -> stats.copy(energy = stats.energy + 8, funLevel = stats.funLevel + 2)
+        HikariActivity.WATCH -> stats.copy(funLevel = stats.funLevel + 6, mood = stats.mood + 2)
         HikariActivity.WAVE -> stats.copy(affection = stats.affection + 4, mood = stats.mood + 5)
         HikariActivity.CLEAN -> stats.copy(
             funLevel = stats.funLevel + 6, energy = stats.energy - 6, mood = stats.mood + 4

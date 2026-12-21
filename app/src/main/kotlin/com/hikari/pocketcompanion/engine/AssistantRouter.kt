@@ -156,6 +156,19 @@ object AssistantRouter {
         return null
     }
 
+    /**
+     * Saat Live aktif, hanya perintah kontrol Live yang diproses lokal; pertanyaan lain
+     * (termasuk yang mengandung kata "lihat", "main", "baca") dijawab AI vision.
+     */
+    fun liveControl(text: String): Result? {
+        val lower = text.lowercase()
+        if (has(lower, "stop live", "hentikan live", "matikan live", "berhenti lihat layar", "udahan live", "selesai live")) {
+            return Result(INTENT_LIVE_STOP, "Oke, aku berhenti lihat layarmu.", "talk")
+        }
+        if (has(lower, "jeda live", "pause live")) return Result(INTENT_LIVE_PAUSE, "Live dijeda, aku nggak ngintip dulu~", "talk")
+        return null
+    }
+
     /** Simpan diam-diam fakta ringan dari obrolan biasa ("aku suka kopi"). */
     fun observe(context: Context, text: String) {
         if (text.contains("?")) return

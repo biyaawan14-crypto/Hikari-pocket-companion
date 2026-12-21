@@ -1,150 +1,182 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Bar chat melayang ala Gemini: satu pil gelap di bawah layar, ketuk di luar untuk menutup. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlayChatBarRoot"
-    android:layout_width="340dp"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/overlay_panel_bg"
     android:orientation="vertical"
-    android:padding="8dp">
+    android:paddingStart="10dp"
+    android:paddingEnd="10dp">
 
     <ScrollView
         android:id="@+id/overlayChatHistoryScroll"
         android:layout_width="match_parent"
-        android:layout_height="220dp"
-        android:layout_marginBottom="6dp"
+        android:layout_height="260dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/bg_gemini_panel"
         android:fadeScrollbars="true"
+        android:padding="8dp"
         android:visibility="gone">
 
         <LinearLayout
             android:id="@+id/overlayChatHistory"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="4dp" />
+            android:orientation="vertical" />
     </ScrollView>
-
-    <TextView
-        android:id="@+id/overlayChatHandle"
-        android:layout_width="match_parent"
-        android:layout_height="24dp"
-        android:background="@drawable/overlay_button_bg"
-        android:gravity="center"
-        android:text="@string/overlay_chat_handle"
-        android:textColor="@color/white"
-        android:textSize="11sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:background="@drawable/bg_gemini_bar"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
 
-        <EditText
-            android:id="@+id/overlayChatInput"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:background="@drawable/overlay_input_bg"
-            android:hint="@string/overlay_chat_hint"
-            android:imeOptions="actionSend"
-            android:inputType="text"
-            android:maxLines="1"
-            android:textColor="@color/white"
-            android:textColorHint="#B3FFFFFF"
-            android:textSize="13sp" />
+        <!-- Garis kecil untuk menggeser bar -->
+        <FrameLayout
+            android:id="@+id/overlayChatHandle"
+            android:layout_width="match_parent"
+            android:layout_height="12dp">
 
-        <Button
-            android:id="@+id/btnOverlayHistory"
-            android:layout_width="34dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/overlay_button_bg"
-            android:contentDescription="@string/overlay_chat_history"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="☰"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
+            <View
+                android:layout_width="32dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_gemini_handle" />
+        </FrameLayout>
 
-        <Button
-            android:id="@+id/btnOverlaySend"
-            android:layout_width="48dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/overlay_button_bg"
-            android:contentDescription="@string/overlay_chat_send"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="@string/overlay_chat_send"
-            android:textColor="@color/white"
-            android:textSize="11sp" />
+        <TextView
+            android:id="@+id/overlayChatStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="4dp"
+            android:maxLines="2"
+            android:ellipsize="end"
+            android:textColor="#B3FFFFFF"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
-        <Button
-            android:id="@+id/btnOverlayMic"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/overlay_button_bg"
-            android:contentDescription="@string/overlay_chat_mic"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="@string/overlay_chat_mic"
-            android:textColor="@color/white"
-            android:textSize="14sp" />
+        <!-- Menu "+" : riwayat, saran, pengaturan, tutup -->
+        <HorizontalScrollView
+            android:id="@+id/overlayChatActionsScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="6dp"
+            android:scrollbars="none"
+            android:visibility="gone">
 
-        <Button
-            android:id="@+id/btnOverlayVoiceSettings"
-            android:layout_width="34dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/overlay_button_bg"
-            android:contentDescription="@string/overlay_chat_settings_desc"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="@string/overlay_chat_settings"
-            android:textColor="@color/white"
-            android:textSize="13sp" />
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/btnOverlayChatClose"
-            android:layout_width="30dp"
-            android:layout_height="38dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/overlay_button_bg"
-            android:contentDescription="@string/overlay_chat_close"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="✕"
-            android:textColor="@color/white"
-            android:textSize="12sp" />
-    </LinearLayout>
+                <TextView
+                    android:id="@+id/btnOverlayHistory"
+                    style="@style/Ui.GeminiChip"
+                    android:text="Riwayat" />
 
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:scrollbars="none">
+                <TextView
+                    android:id="@+id/btnOverlaySuggestions"
+                    style="@style/Ui.GeminiChip"
+                    android:text="Saran" />
+
+                <TextView
+                    android:id="@+id/btnOverlayVoiceSettings"
+                    style="@style/Ui.GeminiChip"
+                    android:text="Pengaturan" />
+
+                <TextView
+                    android:id="@+id/btnOverlayChatClose"
+                    style="@style/Ui.GeminiChip"
+                    android:text="Tutup" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <HorizontalScrollView
+            android:id="@+id/overlayQuickRepliesScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="6dp"
+            android:paddingBottom="6dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/overlayQuickReplies"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
         <LinearLayout
-            android:id="@+id/overlayQuickReplies"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-    <TextView
-        android:id="@+id/overlayChatStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
-        android:text="@string/overlay_chat_status"
-        android:textColor="@color/white"
-        android:textSize="11sp" />
+            <ImageView
+                android:id="@+id/btnOverlayMore"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gemini_icon"
+                android:contentDescription="Menu"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_plus" />
 
+            <EditText
+                android:id="@+id/overlayChatInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="Tanya Hikari"
+                android:imeOptions="actionSend"
+                android:inputType="textCapSentences"
+                android:maxLines="1"
+                android:minHeight="44dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:textColor="#FFFFFFFF"
+                android:textColorHint="#99FFFFFF"
+                android:textSize="16sp" />
+
+            <ImageView
+                android:id="@+id/btnOverlayLive"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gemini_icon"
+                android:contentDescription="Bagikan layar live"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_screen"
+                android:tint="#FFFFFFFF" />
+
+            <ImageView
+                android:id="@+id/btnOverlayMic"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gemini_icon"
+                android:contentDescription="@string/overlay_chat_mic"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_mic"
+                android:tint="#FFFFFFFF" />
+
+            <ImageView
+                android:id="@+id/btnOverlaySend"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_gemini_send"
+                android:contentDescription="@string/overlay_chat_send"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_send"
+                android:tint="#FF1E1F22"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

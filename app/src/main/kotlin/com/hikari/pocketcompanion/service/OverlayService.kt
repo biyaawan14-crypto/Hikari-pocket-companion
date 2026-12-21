@@ -859,7 +859,7 @@ class OverlayService : Service() {
         val params = characterParams ?: return
         val view = characterView ?: return
         params.width = dp((140f * characterScale).roundToInt())
-        params.height = dp((180f * characterScale).roundToInt())
+        params.height = dp((180f * characterScale).roundToInt()) + bubbleExtra
         val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
         val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
         params.x = params.x.coerceIn(0, maxX)
@@ -914,16 +914,19 @@ class OverlayService : Service() {
         val manager = windowManager ?: return
         val inflater = getSystemService(LAYOUT_INFLATER_SERVICE) as? LayoutInflater ?: return
         val view = inflater.inflate(R.layout.overlay_chat_bar, null)
+        // Bar ala Gemini: selebar layar, menempel di bawah, ikut naik di atas keyboard.
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = dp(12)
-            y = dp(16)
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = 0
+            y = dp(12)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
         val input = view.findViewById<EditText>(R.id.overlayChatInput)
@@ -940,18 +943,55 @@ class OverlayService : Service() {
             } else false
         }
 
-        view.findViewById<Button>(R.id.btnOverlaySend).setOnClickListener { submitOverlayChat() }
-        view.findViewById<Button>(R.id.btnOverlayMic).setOnClickListener {
+        // Ketik -> tombol kirim muncul menggantikan mic (seperti Gemini).
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val typing = !s.isNullOrBlank()
+                view.findViewById<View>(R.id.btnOverlaySend)?.visibility = if (typing) View.VISIBLE else View.GONE
+                view.findViewById<View>(R.id.btnOverlayMic)?.visibility = if (typing) View.GONE else View.VISIBLE
+            }
+        })
+
+        view.findViewById<View>(R.id.btnOverlaySend).setOnClickListener { submitOverlayChat() }
+        view.findViewById<View>(R.id.btnOverlayMic).setOnClickListener {
             if (speech.isListening()) stopOverlayListening() else startOverlayListening()
         }
-        view.findViewById<Button>(R.id.btnOverlayVoiceSettings).setOnClickListener {
+        view.findViewById<View>(R.id.btnOverlayLive)?.setOnClickListener {
+            if (LiveScreenHub.isOn) {
+                LiveScreenService.send(this, LiveScreenService.ACTION_STOP)
+                updateChatStatus("Live dihentikan.")
+            } else {
+                openActivity(LiveConsentActivity::class.java)
+            }
+        }
+        view.findViewById<View>(R.id.btnOverlayMore)?.setOnClickListener {
+            val actions = view.findViewById<View>(R.id.overlayChatActionsScroll)
+            actions.visibility = if (actions.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        view.findViewById<View>(R.id.btnOverlayVoiceSettings).setOnClickListener {
             openActivity(SettingsActivity::class.java)
         }
-        view.findViewById<Button>(R.id.btnOverlayHistory)?.setOnClickListener {
+        view.findViewById<View>(R.id.btnOverlayHistory)?.setOnClickListener {
             historyVisible = !historyVisible
             renderChatHistory()
         }
-        view.findViewById<Button>(R.id.btnOverlayChatClose).setOnClickListener { closeChatBar() }
+        view.findViewById<View>(R.id.btnOverlaySuggestions)?.setOnClickListener {
+            val chips = view.findViewById<View>(R.id.overlayQuickRepliesScroll)
+            chips.visibility = if (chips.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        view.findViewById<View>(R.id.btnOverlayChatClose).setOnClickListener { closeChatBar() }
+        // Ketuk di luar bar = tutup (kecuali sedang mendengarkan / mengetik).
+        view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
+                !(voiceEnginesReady && speech.isListening()) &&
+                input.text.isNullOrBlank()
+            ) {
+                closeChatBar()
+            }
+            false
+        }
         attachChatHandleDrag(view.findViewById(R.id.overlayChatHandle), view, params)
 
         try {
@@ -964,6 +1004,7 @@ class OverlayService : Service() {
         chatParams = params
         renderQuickReplies()
         renderChatHistory()
+        updateLiveBadge()
         if (voiceEnginesReady && speech.isListening()) updateMicButton(true)
         if (showKeyboard) focusChatInput(view)
     }
@@ -1002,12 +1043,11 @@ class OverlayService : Service() {
                     touchY = event.rawY
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    val maxX = (resources.displayMetrics.widthPixels - root.width.coerceAtLeast(1)).coerceAtLeast(0)
                     val maxY = (resources.displayMetrics.heightPixels - root.height.coerceAtLeast(1)).coerceAtLeast(0)
-                    params.x = (initialX + dx).coerceIn(0, maxX)
-                    params.y = (initialY + dy).coerceIn(0, maxY)
+                    // Bar menempel di bawah (gravity BOTTOM): hanya geser naik/turun.
+                    params.x = 0
+                    params.y = (initialY - dy).coerceIn(0, maxY)
                     try { windowManager?.updateViewLayout(root, params) } catch (_: Exception) {}
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1045,13 +1085,23 @@ class OverlayService : Service() {
         chatParams = null
     }
 
+    /**
+     * Status kecil di atas kolom ketik. Gaya Gemini: hanya tampil saat ada proses
+     * (mendengar, berpikir, melihat layar, error); balasan cukup di bubble Hikari.
+     */
     private fun updateChatStatus(text: String) {
-        chatView?.findViewById<TextView>(R.id.overlayChatStatus)?.text = text
+        val status = chatView?.findViewById<TextView>(R.id.overlayChatStatus) ?: return
+        status.text = text
+        val idle = text.isBlank() || text == getString(R.string.overlay_chat_status) ||
+            text.startsWith("💬") || text.startsWith("🤖") ||
+            (text.startsWith("💭") && !text.contains("berpikir"))
+        status.visibility = if (idle) View.GONE else View.VISIBLE
     }
 
     private fun updateMicButton(listening: Boolean) {
-        val mic = chatView?.findViewById<Button>(R.id.btnOverlayMic) ?: return
-        mic.setText(
+        val mic = chatView?.findViewById<ImageView>(R.id.btnOverlayMic) ?: return
+        mic.setImageResource(if (listening) R.drawable.ic_ui_stop else R.drawable.ic_ui_mic)
+        mic.contentDescription = getString(
             if (listening) R.string.overlay_chat_mic_stop else R.string.overlay_chat_mic
         )
     }
@@ -1160,7 +1210,14 @@ class OverlayService : Service() {
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
 
         // 1) Perintah lokal: instan, offline, TIDAK pernah dikirim ke AI.
-        val command = hybridBrain.command(text, stats)
+        //    Saat Live aktif, hanya kontrol Live yang lokal; sisanya ke AI vision.
+        val liveActive = LiveScreenHub.state == LiveScreenHub.State.ACTIVE && TermuxAgentBridge.isReady(this)
+        val command = if (liveActive) {
+            AssistantRouter.liveControl(text)?.let {
+                HybridBrain.Reply(text = it.reply, expression = it.expression, intent = it.intent,
+                    cause = "kontrol Live", result = "aksi ${it.intent}", source = "perintah lokal")
+            }
+        } else hybridBrain.command(text, stats)
         if (command != null) {
             chatReplyJob?.cancel()
             enterActivity(command.activity ?: HikariActivity.TALK, manual = true)
@@ -1178,17 +1235,27 @@ class OverlayService : Service() {
         val contextSnapshot = history.toList()
 
         // Live aktif: pertanyaan dijawab sambil melihat layar (bila aplikasi depan tidak sensitif).
-        val liveFrame = LiveScreenHub.latestFrame()
-        if (liveFrame != null && TermuxAgentBridge.isReady(this)) {
+        val liveFrame = if (liveActive) LiveScreenHub.latestFrame(maxAgeMs = 60_000L) else null
+        if (liveFrame != null) {
             showBubble("Bentar, aku lihat layarnya dulu~", durationMs = 20_000)
             updateChatStatus("👀 Hikari melihat layar...")
             showTemporaryExpression("think", 4_000L)
             chatReplyJob = serviceScope.launch {
-                val reply = hybridBrain.askAboutScreen(contextSnapshot, stats, text, liveFrame, LiveScreenHub.currentLabel)
-                    ?: hybridBrain.localReply(text, contextSnapshot, stats).copy(
-                        result = "Live gagal: ${hybridBrain.lastAiError ?: "tanpa jawaban"}"
-                    )
-                finishChatReply(reply, speakReply)
+                val vision = hybridBrain.askAboutScreen(contextSnapshot, stats, text, liveFrame, LiveScreenHub.currentLabel)
+                if (vision != null) {
+                    finishChatReply(vision, speakReply)
+                    return@launch
+                }
+                // Vision gagal: tetap pakai AI Agent (teks), baru otak lokal sebagai cadangan terakhir.
+                val visionError = hybridBrain.lastAiError ?: "tanpa jawaban"
+                updateChatStatus("⚠ Live gagal ($visionError), tanya AI biasa...")
+                val textReply = withTimeoutOrNull(AI_STREAM_TIMEOUT_MS) {
+                    hybridBrain.streamChat(contextSnapshot, stats) { }
+                }
+                val reply = textReply ?: hybridBrain.localReply(text, contextSnapshot, stats)
+                finishChatReply(reply.copy(result = "Live gagal: $visionError"), speakReply)
+                debugCause = "Bagikan Layar Live"
+                debugResult = "vision gagal: $visionError"
             }
             return
         }
@@ -1717,11 +1784,40 @@ class OverlayService : Service() {
         lastBubbleAt = System.currentTimeMillis()
         bubble.text = text
         bubble.visibility = View.VISIBLE
+        fitWindowToBubble(bubble)
         bubbleJob?.cancel()
+        // Jawaban panjang tampil lebih lama supaya sempat dibaca.
+        val readMs = (text.length * 60L).coerceIn(durationMs, 20_000L)
         bubbleJob = serviceScope.launch {
-            delay(durationMs)
+            delay(readMs)
             bubble.visibility = View.GONE
+            fitWindowToBubble(bubble)
         }
+    }
+
+    /** Tinggi tambahan jendela karakter untuk bubble (jendela tumbuh ke atas, bukan karakter mengecil). */
+    private var bubbleExtra = 0
+
+    private fun fitWindowToBubble(bubble: TextView) {
+        val params = characterParams ?: return
+        val view = characterView ?: return
+        val newExtra = if (bubble.visibility == View.VISIBLE) {
+            bubble.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(200), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            bubble.measuredHeight + dp(6)
+        } else 0
+        if (newExtra == bubbleExtra) return
+        val delta = newExtra - bubbleExtra
+        bubbleExtra = newExtra
+        params.height = dp((180f * characterScale).roundToInt()) + bubbleExtra
+        // Geser jendela ke atas sebesar tambahan bubble supaya posisi Hikari tetap.
+        params.y = (params.y - delta).coerceIn(
+            -bubbleExtra,
+            (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+        )
+        try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
     }
 
     /** Perbarui bubble tanpa memulai timer sembunyi (dipakai saat streaming). */
@@ -1732,6 +1828,7 @@ class OverlayService : Service() {
         bubbleJob?.cancel()
         bubble.text = text
         bubble.visibility = View.VISIBLE
+        fitWindowToBubble(bubble)
     }
 
     private fun updateUi() {
@@ -2192,6 +2289,9 @@ class OverlayService : Service() {
             LiveScreenHub.State.PAUSED -> { badge.text = "❚❚ LIVE"; badge.visibility = View.VISIBLE }
             LiveScreenHub.State.BLOCKED -> { badge.text = "🔒 LIVE"; badge.visibility = View.VISIBLE }
         }
+        chatView?.findViewById<ImageView>(R.id.btnOverlayLive)?.setColorFilter(
+            if (LiveScreenHub.state == LiveScreenHub.State.OFF) Color.WHITE else Color.parseColor("#FFFF6B6B")
+        )
         hudView?.findViewById<Button>(R.id.btnLive)?.text =
             if (LiveScreenHub.isOn) "Stop Live" else getString(R.string.action_live)
     }

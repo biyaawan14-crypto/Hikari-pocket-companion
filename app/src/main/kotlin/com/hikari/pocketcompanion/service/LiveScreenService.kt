@@ -67,6 +67,11 @@ object LiveScreenHub {
         return latestJpeg
     }
 
+    /** Layar tidak berubah (Android tidak mengirim frame baru): frame lama masih berlaku. */
+    fun touch() {
+        if (latestJpeg != null) latestAt = System.currentTimeMillis()
+    }
+
     fun clearFrame() {
         latestJpeg = null
         latestAt = 0L
@@ -260,7 +265,11 @@ class LiveScreenService : Service() {
         LiveScreenHub.currentLabel = app?.label
         LiveScreenHub.currentPackage = app?.packageName
 
-        val image = try { imageReader?.acquireLatestImage() } catch (_: Exception) { null } ?: return
+        val image = try { imageReader?.acquireLatestImage() } catch (_: Exception) { null }
+        if (image == null) {
+            LiveScreenHub.touch()
+            return
+        }
         val result = try {
             withContext(Dispatchers.Default) { encode(image) }
         } catch (e: Exception) {

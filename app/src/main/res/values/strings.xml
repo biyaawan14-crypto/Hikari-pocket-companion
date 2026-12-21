@@ -123,4 +123,8 @@
     <string name="voice_listen_stop">⏹ Berhenti</string>
     <string name="voice_settings">Pengaturan Suara</string>
     <string name="voice_test">🔊 Coba Suara Hikari</string>
+    <string name="action_live">Live Layar</string>
+    <string name="action_game">Main Game</string>
+    <string name="overlay_chat_history">Riwayat chat</string>
+    <string name="widget_description">Status Hikari dan tombol cepat chat</string>
 </resources>

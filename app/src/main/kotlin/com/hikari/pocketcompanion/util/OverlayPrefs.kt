@@ -72,6 +72,8 @@ object OverlayPrefs {
             .putInt(KEY_MOOD, stats.mood)
             .putInt(KEY_AFFECTION, stats.affection)
             .apply()
+        // Widget layar utama ikut diperbarui (tidak melakukan apa-apa bila tidak dipasang).
+        com.hikari.pocketcompanion.ui.HikariWidgetProvider.refresh(context)
     }
 
     fun getStats(context: Context): CharacterStats = CharacterStats(
@@ -177,6 +179,11 @@ object OverlayPrefs {
         prefs(context).edit().putString(KEY_AI_ENDPOINT, endpoint.trim()).apply()
     }
 
+    /** Hapus sisa endpoint/API key versi lama: otak AI sekarang di Termux. */
+    fun clearLegacyAiSecrets(context: Context) {
+        prefs(context).edit().remove(KEY_AI_API_KEY).remove(KEY_AI_ENDPOINT).apply()
+    }
+
     fun getAiApiKey(context: Context): String =
         prefs(context).getString(KEY_AI_API_KEY, "").orEmpty().trim()
 
@@ -247,5 +254,147 @@ object OverlayPrefs {
         val trimmed = packageName.trim()
         if (trimmed.isBlank()) return
         setAllowedApps(context, getAllowedApps(context) + trimmed)
+    }
+
+    // ---- Suara Edge TTS (Gadis) ----
+    const val ENGINE_EDGE = "edge"
+    const val ENGINE_ANDROID = "android"
+    private const val KEY_VOICE_ENGINE = "voice_engine"
+    private const val KEY_VOICE_PRESET = "voice_preset"
+    private const val KEY_VOICE_PITCH_OFFSET = "voice_pitch_offset_hz"
+
+    fun getVoiceEngine(context: Context): String =
+        prefs(context).getString(KEY_VOICE_ENGINE, ENGINE_EDGE).orEmpty().ifBlank { ENGINE_EDGE }
+
+    fun setVoiceEngine(context: Context, engine: String) {
+        prefs(context).edit().putString(KEY_VOICE_ENGINE, engine).apply()
+    }
+
+    fun getVoicePreset(context: Context): String =
+        prefs(context).getString(KEY_VOICE_PRESET, "imut").orEmpty().ifBlank { "imut" }
+
+    fun setVoicePreset(context: Context, preset: String) {
+        prefs(context).edit().putString(KEY_VOICE_PRESET, preset).apply()
+    }
+
+    /** Nada tambahan di atas preset, -20..+20 Hz. */
+    fun getVoicePitchOffset(context: Context): Int =
+        prefs(context).getInt(KEY_VOICE_PITCH_OFFSET, 0).coerceIn(-20, 20)
+
+    fun setVoicePitchOffset(context: Context, hz: Int) {
+        prefs(context).edit().putInt(KEY_VOICE_PITCH_OFFSET, hz.coerceIn(-20, 20)).apply()
+    }
+
+    // ---- Mode respons ----
+    const val MODE_FAST = "fast"
+    const val MODE_HYBRID = "hybrid"
+    const val MODE_AI = "ai"
+    private const val KEY_RESPONSE_MODE = "response_mode"
+
+    fun getResponseMode(context: Context): String =
+        prefs(context).getString(KEY_RESPONSE_MODE, MODE_HYBRID).orEmpty().ifBlank { MODE_HYBRID }
+
+    fun setResponseMode(context: Context, mode: String) {
+        prefs(context).edit().putString(KEY_RESPONSE_MODE, mode).apply()
+    }
+
+    // ---- Sapaan otomatis harian ----
+    private const val KEY_GREETINGS_ENABLED = "greetings_enabled"
+
+    fun isGreetingsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GREETINGS_ENABLED, true)
+
+    fun setGreetingsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GREETINGS_ENABLED, enabled).apply()
+    }
+
+    /** Hari (dayOfYear*10000+tahun) terakhir sapaan [slot] diucapkan. */
+    fun getGreetingDay(context: Context, slot: String): Int =
+        prefs(context).getInt("greet_day_$slot", -1)
+
+    fun setGreetingDay(context: Context, slot: String, day: Int) {
+        prefs(context).edit().putInt("greet_day_$slot", day).apply()
+    }
+
+    // ---- Lemari: baju & aksesori ----
+    private const val KEY_OUTFIT = "outfit_id"
+    private const val KEY_ACCESSORY = "accessory_id"
+
+    fun getOutfit(context: Context): String =
+        prefs(context).getString(KEY_OUTFIT, "asli").orEmpty().ifBlank { "asli" }
+
+    fun setOutfit(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_OUTFIT, id).apply()
+    }
+
+    fun getAccessory(context: Context): String =
+        prefs(context).getString(KEY_ACCESSORY, "none").orEmpty().ifBlank { "none" }
+
+    fun setAccessory(context: Context, id: String) {
+        prefs(context).edit().putString(KEY_ACCESSORY, id).apply()
+    }
+
+    // ---- Bagikan Layar Live ----
+    const val LIVE_MODE_ASK = "ask"
+    const val LIVE_MODE_COMPANION = "companion"
+    private const val KEY_LIVE_CONSENT = "live_consent_v1"
+    private const val KEY_LIVE_MODE = "live_mode"
+    private const val KEY_LIVE_GAP_S = "live_comment_gap_s"
+    private const val KEY_LIVE_BLOCKED = "live_blocked_apps"
+    private const val KEY_LIVE_USAGE_DAY = "live_usage_day"
+    private const val KEY_LIVE_USAGE_COUNT = "live_usage_count"
+
+    fun hasLiveConsent(context: Context): Boolean = prefs(context).getBoolean(KEY_LIVE_CONSENT, false)
+
+    fun setLiveConsent(context: Context, ok: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LIVE_CONSENT, ok).apply()
+    }
+
+    fun getLiveMode(context: Context): String =
+        prefs(context).getString(KEY_LIVE_MODE, LIVE_MODE_ASK).orEmpty().ifBlank { LIVE_MODE_ASK }
+
+    fun setLiveMode(context: Context, mode: String) {
+        prefs(context).edit().putString(KEY_LIVE_MODE, mode).apply()
+    }
+
+    /** Jeda minimal antar komentar otomatis (detik), 30..300. */
+    fun getLiveCommentGapSeconds(context: Context): Int =
+        prefs(context).getInt(KEY_LIVE_GAP_S, 60).coerceIn(30, 300)
+
+    fun setLiveCommentGapSeconds(context: Context, seconds: Int) {
+        prefs(context).edit().putInt(KEY_LIVE_GAP_S, seconds.coerceIn(30, 300)).apply()
+    }
+
+    /** Aplikasi tambahan (packageName) yang tidak boleh dilihat saat Live. */
+    fun getLiveBlockedApps(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_LIVE_BLOCKED, emptySet()).orEmpty()
+            .map { it.trim() }.filter { it.isNotBlank() }.toSet()
+
+    fun setLiveBlockedApps(context: Context, packages: Collection<String>) {
+        prefs(context).edit()
+            .putStringSet(KEY_LIVE_BLOCKED, packages.map { it.trim() }.filter { it.isNotBlank() }.toSet())
+            .apply()
+    }
+
+    /** Jumlah gambar layar yang dikirim ke AI hari ini. */
+    fun getLiveUsageToday(context: Context): Int {
+        val today = todayKey()
+        return if (prefs(context).getInt(KEY_LIVE_USAGE_DAY, -1) == today) {
+            prefs(context).getInt(KEY_LIVE_USAGE_COUNT, 0)
+        } else 0
+    }
+
+    fun incrementLiveUsage(context: Context) {
+        val today = todayKey()
+        val count = getLiveUsageToday(context) + 1
+        prefs(context).edit()
+            .putInt(KEY_LIVE_USAGE_DAY, today)
+            .putInt(KEY_LIVE_USAGE_COUNT, count)
+            .apply()
+    }
+
+    fun todayKey(): Int {
+        val cal = java.util.Calendar.getInstance()
+        return cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR)
     }
 }

@@ -4,9 +4,23 @@
     <color name="hikari_accent">#7AD7FF</color>
     <color name="white">#FFFFFFFF</color>
     <color name="black">#FF000000</color>
-    <!-- Palet gelap layar Voice & AI (activity_voice.xml) -->
-    <color name="hikari_background">#FF1E1A2E</color>
-    <color name="hikari_surface">#FF2C2640</color>
-    <color name="hikari_on_surface">#FFF5F0FF</color>
-    <color name="hikari_subtle">#FFB8AECF</color>
+
+    <!-- Tampilan minimalis (terang). Versi gelap ada di values-night/colors.xml -->
+    <color name="ui_bg">#FFFFFFFF</color>
+    <color name="ui_surface">#FFF4F4F6</color>
+    <color name="ui_text">#FF1C1C1E</color>
+    <color name="ui_subtle">#FF6E6E73</color>
+    <color name="ui_divider">#FFE5E5EA</color>
+    <color name="ui_accent">#FF1F9D6B</color>
+    <color name="ui_warning">#FFB26A00</color>
+    <color name="ui_danger">#FFD23B3B</color>
+    <color name="ui_btn">#FF1C1C1E</color>
+    <color name="ui_btn_text">#FFFFFFFF</color>
+    <color name="ui_ripple">#1F000000</color>
+
+    <!-- Nama lama, dipetakan ke palet minimalis -->
+    <color name="hikari_background">@color/ui_bg</color>
+    <color name="hikari_surface">@color/ui_surface</color>
+    <color name="hikari_on_surface">@color/ui_text</color>
+    <color name="hikari_subtle">@color/ui_subtle</color>
 </resources>

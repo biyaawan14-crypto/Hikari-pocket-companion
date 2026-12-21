@@ -48,6 +48,25 @@
             android:scrollbars="none" />
 
         <TextView
+            android:id="@+id/characterLiveBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_margin="4dp"
+            android:background="@drawable/bg_live_badge"
+            android:clickable="false"
+            android:focusable="false"
+            android:paddingLeft="6dp"
+            android:paddingTop="1dp"
+            android:paddingRight="6dp"
+            android:paddingBottom="1dp"
+            android:text="● LIVE"
+            android:textColor="@color/white"
+            android:textSize="9sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/characterHearts"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

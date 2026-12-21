@@ -1,8 +1,22 @@
 # Status Progres
 
-Pembaruan: 2026-12-21 (otak AI pindah ke AI Agent Termux + izin RUN_COMMAND runtime)
+Pembaruan: 2026-12-21 (suara Gadis, 8 fitur asisten, Bagikan Layar Live, tampilan minimalis)
 
 ## Selesai
+
+- **Pembaruan besar 2026-12-21 (belum diuji di HP):**
+  - **Suara Gadis:** `VoiceEngine` memakai Edge TTS `id-ID-GadisNeural` lewat `~/ai-agent/hikari-tts.sh` (`EdgeTtsClient`, cache MP3 8 MB, potongan ≤120 huruf, prefetch). Preset Imut/Ceria/Lembut/Normal + nada tambahan; `SpeechText` membersihkan emoji/URL/singkatan sebelum dibacakan. Jatuh ke TTS Android (hanya suara Indonesia) bila Termux/internet gagal. Persona AI dibuat lebih imut & enak diucapkan.
+  - **Riwayat chat** (`ChatLog`, 100 pesan) di panel ☰ chat bar + **balas cepat** (chip).
+  - **Ingatan** (`UserMemory`, lokal): "ingat ya, ...", "nama aku ...", "kamu ingat apa", "lupakan semua"; tangkap pasif "aku suka ..."; menolak PIN/password/OTP/nomor panjang; dikirim ke AI sebagai konteks singkat.
+  - **Pengingat & alarm** (`ReminderStore`/`ReminderParser`): "ingetin aku ... jam 8 malam", "bangunin 30 menit lagi"; AlarmManager exact, notifikasi + Hikari bicara, dijadwal ulang setelah reboot; layar Pengingat.
+  - **Sapaan harian** pagi/siang/malam sekali sehari (bisa dimatikan).
+  - **Mode respons:** Cepat (lokal) / Hybrid / AI saja.
+  - **Lemari:** baju (warna ulang tekstur material Outfit di model 3D) & aksesori (hotspot di atas kepala), terbuka dari affection.
+  - **Mini game:** suit, tebak angka, kuis — menambah fun/affection.
+  - **Widget** layar utama: status, pesan terakhir, tombol Chat/Bicara.
+  - **Bagikan Layar Live:** `LiveScreenService` (MediaProjection, ≤720 px, JPEG di memori), persetujuan khusus + Akses penggunaan wajib, aplikasi sensitif/blokir dilewati, auto-stop saat layar mati/10 menit diam; mode Tanya saja / Teman nonton; jawaban dari `~/ai-agent/hikari-vision.sh` (key AI Agent yang sudah ada). Badge LIVE di karakter.
+  - **Tampilan minimalis** (putih/gelap otomatis): layar utama baru (avatar, status, kartu izin hanya saat perlu, satu tombol utama, menu ikon), layar Pengaturan baru (`UiKit`).
+  - Sisa endpoint/API key versi lama dihapus dari prefs saat app dibuka.
 
 - Fondasi proyek Android native Kotlin (minSdk 31, targetSdk 34).
 - UI utama: izin overlay, izin notifikasi (Android 13+), start/stop companion.

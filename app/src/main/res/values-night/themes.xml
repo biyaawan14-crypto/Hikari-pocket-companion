@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.HikariPocketCompanion" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ui_btn</item>
+        <item name="colorOnPrimary">@color/ui_btn_text</item>
+        <item name="colorSecondary">@color/ui_accent</item>
+        <item name="colorSurface">@color/ui_bg</item>
+        <item name="colorOnSurface">@color/ui_text</item>
+        <item name="android:colorBackground">@color/ui_bg</item>
+        <item name="android:windowBackground">@color/ui_bg</item>
+        <item name="android:statusBarColor">@color/ui_bg</item>
+        <item name="android:navigationBarColor">@color/ui_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">@color/ui_text</item>
+        <item name="android:textColorSecondary">@color/ui_subtle</item>
+    </style>
+</resources>

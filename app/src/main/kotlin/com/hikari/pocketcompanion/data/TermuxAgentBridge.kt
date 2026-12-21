@@ -26,7 +26,11 @@ object TermuxAgentBridge {
     private const val ACTION_RUN_COMMAND = "com.termux.RUN_COMMAND"
     private const val TERMUX_HOME = "/data/data/com.termux/files/home"
     private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
-    private const val BRIDGE_SCRIPT = "$TERMUX_HOME/ai-agent/hikari-bridge.sh"
+    private const val AGENT_DIR = "$TERMUX_HOME/ai-agent"
+    private const val BRIDGE_SCRIPT_NAME = "hikari-bridge.sh"
+    const val TTS_SCRIPT_NAME = "hikari-tts.sh"
+    const val VISION_SCRIPT_NAME = "hikari-vision.sh"
+    private val SCRIPT_NAME = Regex("^[a-z0-9-]+\\.sh$")
     /** Izin Termux (protection level dangerous): harus diminta saat runtime. */
     const val RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND"
     /** Obrolan: jangan sampai jawaban datang terlalu telat dan terasa nyasar. */
@@ -84,11 +88,29 @@ object TermuxAgentBridge {
         timeoutMs: Long = DEFAULT_TIMEOUT_MS
     ): String {
         if (prompt.isBlank()) throw BridgeException("Prompt kosong.")
+        return runScript(context, BRIDGE_SCRIPT_NAME, emptyList(), prompt, timeoutMs, "Hikari AI")
+    }
+
+    /**
+     * Jalankan script di `~/ai-agent/` lewat RUN_COMMAND dan tunggu stdout-nya.
+     * Dipakai otak chat (hikari-bridge.sh), suara Edge TTS (hikari-tts.sh), dan
+     * Bagikan Layar Live (hikari-vision.sh). [stdin] dikirim lewat extra resmi
+     * `RUN_COMMAND_STDIN`; jangan isi data sensitif.
+     */
+    suspend fun runScript(
+        context: Context,
+        scriptName: String,
+        args: List<String>,
+        stdin: String,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        label: String = "Hikari"
+    ): String {
+        require(SCRIPT_NAME.matches(scriptName)) { "Nama script tidak valid" }
 
         val app = context.applicationContext
         if (!isTermuxInstalled(app)) {
             throw BridgeException(
-                "Termux belum terpasang. Instal Termux lalu siapkan ~/ai-agent/hikari-bridge.sh."
+                "Termux belum terpasang. Instal Termux lalu siapkan ~/ai-agent/$scriptName."
             )
         }
 
@@ -119,15 +141,15 @@ object TermuxAgentBridge {
                 putExtra("com.termux.RUN_COMMAND_PATH", "$TERMUX_PREFIX/bin/bash")
                 putExtra(
                     "com.termux.RUN_COMMAND_ARGUMENTS",
-                    arrayOf(BRIDGE_SCRIPT)
+                    (listOf("$AGENT_DIR/$scriptName") + args).toTypedArray()
                 )
-                putExtra("com.termux.RUN_COMMAND_STDIN", prompt)
+                putExtra("com.termux.RUN_COMMAND_STDIN", stdin)
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME)
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
                 // Termux RUN_COMMAND expects milliseconds.
                 putExtra("com.termux.RUN_COMMAND_TIMEOUT", timeoutMs.toInt().coerceAtLeast(1000))
                 putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
-                putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "Hikari AI")
+                putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", label)
                 putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pendingIntent)
             }
 
@@ -163,6 +185,11 @@ object TermuxAgentBridge {
                 .firstOrNull { it.isNotBlank() }?.trim()
             throw BridgeException(
                 "Termux RUN_COMMAND error (${result.errCode}): ${detail ?: "tidak ada detail"}"
+            )
+        }
+        if (result.exitCode == 127 || result.stderr.contains("No such file")) {
+            throw BridgeException(
+                "Script Termux tidak ditemukan. Cek folder ~/ai-agent (lihat termux/README.md)."
             )
         }
         if (result.exitCode != null && result.exitCode != 0) {

@@ -1,11 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlayChatBarRoot"
-    android:layout_width="330dp"
+    android:layout_width="340dp"
     android:layout_height="wrap_content"
     android:background="@drawable/overlay_panel_bg"
     android:orientation="vertical"
     android:padding="8dp">
+
+    <ScrollView
+        android:id="@+id/overlayChatHistoryScroll"
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:layout_marginBottom="6dp"
+        android:fadeScrollbars="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/overlayChatHistory"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="4dp" />
+    </ScrollView>
 
     <TextView
         android:id="@+id/overlayChatHandle"
@@ -36,6 +52,20 @@
             android:maxLines="1"
             android:textColor="@color/white"
             android:textColorHint="#B3FFFFFF"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnOverlayHistory"
+            android:layout_width="34dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/overlay_button_bg"
+            android:contentDescription="@string/overlay_chat_history"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            android:text="☰"
+            android:textColor="@color/white"
             android:textSize="13sp" />
 
         <Button
@@ -94,6 +124,19 @@
             android:textColor="@color/white"
             android:textSize="12sp" />
     </LinearLayout>
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/overlayQuickReplies"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/overlayChatStatus"

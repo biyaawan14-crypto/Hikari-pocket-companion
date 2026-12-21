@@ -38,6 +38,8 @@
     autoplay
     loading="eager"
     style="background:transparent;">
+    <div id="acc" slot="hotspot-acc" data-position="0m 1.6m 0m" data-normal="0m 0m 1m"
+      style="font-size:22px;line-height:1;pointer-events:none;display:none;transform:translateY(-6px);"></div>
   </model-viewer>
   <div id="status"></div>
 
@@ -108,6 +110,59 @@
       wait:       { clip: 'Locomotion_Idle',   orbit: '0deg 78deg 112%',  exposure: '1.02' }
     };
 
+    // ---- Lemari: baju (warna ulang tekstur material "Outfit") & aksesori ----
+    let wantedOutfit = 'none';
+    let wantedAccessory = '';
+    const originalTextures = new Map();
+    const LOW_POSES = ['sleep', 'sleepy', 'sit', 'read', 'daydream', 'eat', 'drink'];
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+    async function applyOutfit() {
+      if (!mv.loaded || !mv.model) return;
+      const filter = wantedOutfit || 'none';
+      for (const mat of mv.model.materials) {
+        if (!/^outfit/i.test(mat.name || '')) continue;
+        const info = mat.pbrMetallicRoughness.baseColorTexture;
+        if (!info || !info.texture) continue;
+        if (!originalTextures.has(mat.name)) originalTextures.set(mat.name, info.texture);
+        const original = originalTextures.get(mat.name);
+        if (filter === 'none') { info.setTexture(original); continue; }
+        try {
+          const url = await original.source.createThumbnail(1024, 1024);
+          const img = await loadImage(url);
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width; canvas.height = img.height;
+          const ctx = canvas.getContext('2d');
+          ctx.filter = filter;
+          ctx.drawImage(img, 0, 0);
+          const tex = await mv.createTexture(canvas.toDataURL('image/png'));
+          info.setTexture(tex);
+        } catch (e) {
+          console.warn('outfit gagal', mat.name, e);
+        }
+      }
+    }
+    function placeAccessory() {
+      const el = document.getElementById('acc');
+      if (!el) return;
+      el.textContent = wantedAccessory || '';
+      const low = LOW_POSES.indexOf(currentAction) >= 0;
+      el.style.display = (wantedAccessory && mv.loaded && !low) ? 'block' : 'none';
+      if (!mv.loaded) return;
+      try {
+        const c = mv.getBoundingBoxCenter();
+        const d = mv.getDimensions();
+        mv.updateHotspot({ name: 'hotspot-acc', position: c.x + 'm ' + (c.y + d.y / 2 + 0.02) + 'm ' + c.z + 'm' });
+      } catch (_) {}
+    }
+    window.setOutfit = function(filter) { wantedOutfit = filter || 'none'; applyOutfit(); };
+    window.setAccessory = function(symbol) { wantedAccessory = symbol || ''; placeAccessory(); };
     window.setAction = function(name) {
       currentAction = name || 'idle';
       const cfg = ACTIONS[currentAction] || ACTIONS.idle;
@@ -116,6 +171,7 @@
       if (cfg.clip) mv.animationName = cfg.clip;
       if (cfg.orbit) mv.cameraOrbit = cfg.orbit;
       if (cfg.exposure) mv.exposure = cfg.exposure;
+      placeAccessory();
       // "Melihat sekeliling": hanya mengubah camera-orbit model-viewer, bukan
       // transform container WebGL, jadi tidak memicu glit/zoom sendiri.
       if (currentAction === 'lookaround') {
@@ -164,7 +220,12 @@
       }
     }
 
-    mv.addEventListener('load', () => { hideStatus(); window.setAction('idle'); });
+    mv.addEventListener('load', () => {
+      hideStatus();
+      window.setAction('idle');
+      applyOutfit();
+      placeAccessory();
+    });
     let retriedContextLoss = false;
     mv.addEventListener('error', (e) => {
       const type = e && e.detail ? e.detail.type : '';

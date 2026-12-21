@@ -26,6 +26,12 @@
         android:required="false" />
     <!-- Kamera untuk memotret makanan (opsional, galeri tetap bisa dipakai) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Pengingat & alarm Hikari -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -51,7 +57,8 @@
 
         <activity
             android:name=".ui.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -119,6 +126,54 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.HikariPocketCompanion.Dialog" />
+
+        <activity
+            android:name=".ui.SettingsActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.MiniGameActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.WardrobeActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.RemindersActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.LiveConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.HikariPocketCompanion.Translucent" />
+
+        <!-- Bagikan Layar Live: MediaProjection hanya setelah persetujuan Live + dialog sistem -->
+        <service
+            android:name=".service.LiveScreenService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <receiver
+            android:name=".data.ReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".data.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ui.HikariWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hikari_widget_info" />
+        </receiver>
 
         <!-- Callback hasil RUN_COMMAND dari Termux (lewat PendingIntent milik Hikari) -->
         <service android:name=".data.TermuxResultService" android:exported="false" />

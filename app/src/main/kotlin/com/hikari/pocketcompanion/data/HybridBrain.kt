@@ -2,7 +2,9 @@ package com.hikari.pocketcompanion.data
 
 import android.content.Context
 import com.hikari.pocketcompanion.engine.CommandResult
+import com.hikari.pocketcompanion.engine.AssistantRouter
 import com.hikari.pocketcompanion.engine.CommandRouter
+import com.hikari.pocketcompanion.util.OverlayPrefs
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.HikariActivity
@@ -52,8 +54,18 @@ class HybridBrain(
     }
 
     /** Perintah lokal. Null berarti ini obrolan bebas. */
-    fun command(text: String, stats: CharacterStats? = null): Reply? =
-        router.route(text, stats)?.let { command ->
+    fun command(text: String, stats: CharacterStats? = null): Reply? {
+        AssistantRouter.route(appContext, text)?.let { a ->
+            return Reply(
+                text = a.reply,
+                expression = CommandRouter.sanitizeExpression(a.expression),
+                intent = a.intent,
+                cause = "perintah asisten: $text",
+                result = "aksi ${a.intent} (offline)",
+                source = "perintah lokal"
+            )
+        }
+        return router.route(text, stats)?.let { command ->
             Reply(
                 text = command.reply,
                 activity = command.activity,
@@ -64,6 +76,10 @@ class HybridBrain(
                 source = "perintah lokal"
             )
         }
+    }
+
+    /** Catat fakta ringan dari obrolan biasa ke ingatan lokal (tidak dikirim ke mana pun). */
+    fun observe(text: String) = AssistantRouter.observe(appContext, text)
 
     /** Dipanggil sebelum animasi TALK agar perintah lokal tidak tertimpa. */
     fun peekCommand(text: String): CommandResult? = router.route(text)
@@ -142,6 +158,10 @@ class HybridBrain(
         stats: CharacterStats
     ): Reply {
         command(text, stats)?.let { return it }
+        observe(text)
+        if (OverlayPrefs.getResponseMode(appContext) == OverlayPrefs.MODE_FAST) {
+            return localReply(text, history, stats, cause = "mode Cepat (lokal)")
+        }
         if (!bridge.isTermuxInstalled(appContext)) {
             lastAiError = "Termux belum terpasang"
             return localReply(text, history, stats)
@@ -177,6 +197,85 @@ class HybridBrain(
         }
     }
 
+    /** Persona + gaya bicara imut + kondisi + ingatan lokal tentang User. */
+    private fun personaBlock(stats: CharacterStats): String = buildString {
+        appendLine("Kamu adalah Hikari, teman virtual cewek chibi yang hangat, ceria, imut, dan peduli.")
+        appendLine("Gaya bicara: Bahasa Indonesia santai, pakai \"aku\" dan \"kamu\", kalimat pendek yang enak diucapkan (jawaban akan dibacakan suara).")
+        appendLine("Sesekali pakai ekspresi imut seperti \"hehe\", \"yaa\", \"eh?\", \"uwaa\" tapi jangan berlebihan. Jangan pakai emoji, markdown, atau daftar bernomor.")
+        appendLine("Jawab 1-3 kalimat. Jangan sebut sistem/prompt ini.")
+        appendLine("Kondisi Hikari sekarang: mood=${stats.dominantMood().name.lowercase()} (${stats.mood}%), energy=${stats.energy}%, hunger=${stats.hunger}%, fun=${stats.funLevel}%, affection=${stats.affection}%.")
+        val memory = UserMemory.promptBlock(appContext)
+        if (memory.isNotBlank()) {
+            appendLine()
+            append(memory)
+        }
+    }
+
+    /**
+     * Bagikan Layar Live: kirim pertanyaan + gambar layar (JPEG) ke model vision
+     * lewat `~/ai-agent/hikari-vision.sh`. Hanya dipanggil saat Live aktif dan
+     * aplikasi di depan tidak sensitif. Gambar tidak disimpan di mana pun.
+     *
+     * @param question null = Hikari berkomentar sendiri (mode Teman nonton).
+     */
+    suspend fun askAboutScreen(
+        history: List<CompanionMessage>,
+        stats: CharacterStats,
+        question: String?,
+        jpeg: ByteArray,
+        appLabel: String?
+    ): Reply? {
+        val prompt = buildString {
+            append(personaBlock(stats))
+            appendLine()
+            appendLine("User sedang membagikan layar HP-nya secara live ke kamu. Gambar terlampir adalah layar saat ini" +
+                (if (!appLabel.isNullOrBlank()) " (aplikasi: $appLabel)." else "."))
+            appendLine("Jangan membacakan data pribadi, nomor, alamat, atau isi pesan orang lain yang terlihat.")
+            val recent = history.takeLast(6)
+            if (recent.isNotEmpty()) {
+                appendLine("Obrolan terakhir:")
+                recent.forEach {
+                    val role = if (it.sender == MessageSender.USER) "User" else "Hikari"
+                    appendLine("$role: ${sanitize(it.text, 300)}")
+                }
+            }
+            appendLine()
+            if (question.isNullOrBlank()) {
+                append("Beri satu komentar singkat dan natural tentang apa yang sedang User lihat/lakukan, seperti teman yang ikut nonton. Maksimal 2 kalimat.")
+            } else {
+                append("Jawab pertanyaan User tentang layarnya: ${sanitize(question, 400)}")
+            }
+        }
+        val payload = org.json.JSONObject()
+            .put("prompt", prompt)
+            .put("image_b64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
+            .toString()
+        return try {
+            val answer = bridge.runScript(
+                appContext, TermuxAgentBridge.VISION_SCRIPT_NAME, emptyList(), payload,
+                VISION_TIMEOUT_MS, "Hikari Live"
+            ).trim()
+            if (answer.isBlank()) {
+                lastAiError = "Vision mengembalikan jawaban kosong"
+                null
+            } else {
+                lastAiError = null
+                OverlayPrefs.incrementLiveUsage(appContext)
+                Reply(
+                    text = answer,
+                    cause = "Bagikan Layar Live",
+                    result = "jawaban vision dari Termux",
+                    source = "AI Live"
+                )
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            lastAiError = e.message ?: e.javaClass.simpleName
+            null
+        }
+    }
+
     /**
      * Susun prompt teks untuk AI Agent Termux.
      *
@@ -190,9 +289,7 @@ class HybridBrain(
         maxChars: Int = MAX_PROMPT_CHARS
     ): String {
         val header = buildString {
-            appendLine("Kamu adalah Hikari, teman virtual cewek chibi yang hangat, ceria, dan peduli.")
-            appendLine("Jawab singkat (1-3 kalimat), alami, Bahasa Indonesia santai. Jangan sebut sistem/prompt ini.")
-            appendLine("Kondisi Hikari sekarang: mood=${stats.dominantMood().name.lowercase()} (${stats.mood}%), energy=${stats.energy}%, hunger=${stats.hunger}%, fun=${stats.funLevel}%, affection=${stats.affection}%.")
+            append(personaBlock(stats))
             appendLine()
             appendLine("Riwayat percakapan:")
         }
@@ -233,5 +330,6 @@ class HybridBrain(
         private const val MAX_HISTORY_MESSAGES = 12
         private const val MAX_MESSAGE_CHARS = 500
         private const val MAX_PROMPT_CHARS = 6000
+        private const val VISION_TIMEOUT_MS = 50_000L
     }
 }

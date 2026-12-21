@@ -41,6 +41,14 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.ActivityBrain
+import com.hikari.pocketcompanion.data.ChatLog
+import com.hikari.pocketcompanion.engine.AssistantRouter
+import com.hikari.pocketcompanion.model.Wardrobe
+import com.hikari.pocketcompanion.ui.LiveConsentActivity
+import com.hikari.pocketcompanion.ui.MiniGameActivity
+import com.hikari.pocketcompanion.ui.RemindersActivity
+import com.hikari.pocketcompanion.ui.SettingsActivity
+import com.hikari.pocketcompanion.ui.WardrobeActivity
 import com.hikari.pocketcompanion.data.ForegroundAppDetector
 import com.hikari.pocketcompanion.data.HybridBrain
 import com.hikari.pocketcompanion.data.TermuxAgentBridge
@@ -129,6 +137,18 @@ class OverlayService : Service() {
         const val EXTRA_SCREEN_LABELS = "extra_screen_labels"
         const val EXTRA_SCREEN_PACKAGE = "extra_screen_package"
 
+        // Fitur asisten
+        const val ACTION_REMINDER = "com.hikari.pocketcompanion.action.REMINDER"
+        const val EXTRA_REMINDER_TITLE = "extra_reminder_title"
+        const val ACTION_STATS_DELTA = "com.hikari.pocketcompanion.action.STATS_DELTA"
+        const val EXTRA_DELTA_FUN = "extra_delta_fun"
+        const val EXTRA_DELTA_AFFECTION = "extra_delta_affection"
+        const val EXTRA_DELTA_MOOD = "extra_delta_mood"
+        const val EXTRA_DELTA_ENERGY = "extra_delta_energy"
+        const val ACTION_APPLY_WARDROBE = "com.hikari.pocketcompanion.action.APPLY_WARDROBE"
+        const val ACTION_LIVE_STATE = "com.hikari.pocketcompanion.action.LIVE_STATE"
+        const val ACTION_LIVE_COMMENT = "com.hikari.pocketcompanion.action.LIVE_COMMENT"
+
         private const val SCREEN_POLL_MS = 10_000L
         private const val SCREEN_COMMENT_GAP_MS = 30_000L
         private const val USER_TALK_QUIET_MS = 20_000L
@@ -180,6 +200,9 @@ class OverlayService : Service() {
     private var bubbleJob: Job? = null
     private var chatReplyJob: Job? = null
     private var termuxPermissionAsked = false
+    private var historyVisible = false
+    private var liveCommentJob: Job? = null
+    private var lastUnlockCount = -1
     private var activityJob: Job? = null
     private var screenJob: Job? = null
 
@@ -341,6 +364,27 @@ class OverlayService : Service() {
                 handleVoiceReply(text, expression)
             }
             ACTION_SCREEN_VISUAL -> handleScreenVisual(intent)
+            ACTION_REMINDER -> {
+                if (characterView == null && PermissionHelper.canDrawOverlays(this)) startOverlay()
+                handleReminder(intent.getStringExtra(EXTRA_REMINDER_TITLE).orEmpty())
+            }
+            ACTION_STATS_DELTA -> {
+                if (characterView == null) startOverlay()
+                bumpInteraction(
+                    funDelta = intent.getIntExtra(EXTRA_DELTA_FUN, 0),
+                    affectionDelta = intent.getIntExtra(EXTRA_DELTA_AFFECTION, 0),
+                    moodDelta = intent.getIntExtra(EXTRA_DELTA_MOOD, 0),
+                    energyDelta = intent.getIntExtra(EXTRA_DELTA_ENERGY, 0)
+                )
+            }
+            ACTION_APPLY_WARDROBE -> {
+                if (characterView == null) startOverlay()
+                applyWardrobe()
+                showBubble(pick("Gimana, cocok nggak?", "Baju baru, yeay~", "Hehe, aku cantik nggak?"), 4_000)
+                showTemporaryExpression("happy", 3_000L)
+            }
+            ACTION_LIVE_STATE -> updateLiveBadge()
+            ACTION_LIVE_COMMENT -> maybeLiveComment()
             else -> startOverlay()
         }
         return START_STICKY
@@ -418,6 +462,8 @@ class OverlayService : Service() {
         startActivityLoop()
         startScreenAwarenessLoop()
         checkMorningWakeUp()
+        lastUnlockCount = Wardrobe.unlockedCount(stats.affection)
+        updateLiveBadge()
     }
 
     /** Seed fase waktu dan jadwalkan "bangun tidur" sekali sehari bila start saat pagi. */
@@ -479,6 +525,7 @@ class OverlayService : Service() {
             override fun onPageFinished(view: WebView, url: String) {
                 view.setBackgroundColor(Color.TRANSPARENT)
                 sendToCharacter("setAction", currentActivity.name.lowercase())
+                applyWardrobe()
             }
         }
         webView.loadUrl("https://appassets.androidplatform.net/assets/hikari3d.html")
@@ -553,6 +600,18 @@ class OverlayService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(i)
+        }
+
+        view.findViewById<Button>(R.id.btnLive)?.setOnClickListener {
+            if (LiveScreenHub.isOn) {
+                LiveScreenService.send(this, LiveScreenService.ACTION_STOP)
+                showBubble("Oke, aku berhenti lihat layarmu.")
+            } else {
+                openActivity(LiveConsentActivity::class.java)
+            }
+        }
+        view.findViewById<Button>(R.id.btnGame)?.setOnClickListener {
+            openActivity(MiniGameActivity::class.java)
         }
 
         jump.setOnClickListener {
@@ -886,10 +945,11 @@ class OverlayService : Service() {
             if (speech.isListening()) stopOverlayListening() else startOverlayListening()
         }
         view.findViewById<Button>(R.id.btnOverlayVoiceSettings).setOnClickListener {
-            val intent = Intent(this, VoiceActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
+            openActivity(SettingsActivity::class.java)
+        }
+        view.findViewById<Button>(R.id.btnOverlayHistory)?.setOnClickListener {
+            historyVisible = !historyVisible
+            renderChatHistory()
         }
         view.findViewById<Button>(R.id.btnOverlayChatClose).setOnClickListener { closeChatBar() }
         attachChatHandleDrag(view.findViewById(R.id.overlayChatHandle), view, params)
@@ -902,6 +962,8 @@ class OverlayService : Service() {
         }
         chatView = view
         chatParams = params
+        renderQuickReplies()
+        renderChatHistory()
         if (voiceEnginesReady && speech.isListening()) updateMicButton(true)
         if (showKeyboard) focusChatInput(view)
     }
@@ -1087,6 +1149,9 @@ class OverlayService : Service() {
     private fun handleUserMessage(text: String, speakReply: Boolean = false) {
         history.add(CompanionMessage(text, MessageSender.USER))
         trimHistory()
+        ChatLog.append(this, fromUser = true, text = text)
+        appendHistoryLine(true, text)
+        LiveScreenService.lastInteractionAt = System.currentTimeMillis()
 
         // Pengguna mengajak bicara: hentikan aktivitas mandiri apa pun dan dengarkan.
         val now = System.currentTimeMillis()
@@ -1107,16 +1172,48 @@ class OverlayService : Service() {
         // 2) Obrolan bebas: balasan lokal langsung tampil supaya bubble tidak "ngingat".
         chatReplyJob?.cancel()
         enterActivity(HikariActivity.TALK, manual = true)
+        hybridBrain.observe(text)
+
+        val mode = OverlayPrefs.getResponseMode(this)
+        val contextSnapshot = history.toList()
+
+        // Live aktif: pertanyaan dijawab sambil melihat layar (bila aplikasi depan tidak sensitif).
+        val liveFrame = LiveScreenHub.latestFrame()
+        if (liveFrame != null && TermuxAgentBridge.isReady(this)) {
+            showBubble("Bentar, aku lihat layarnya dulu~", durationMs = 20_000)
+            updateChatStatus("👀 Hikari melihat layar...")
+            showTemporaryExpression("think", 4_000L)
+            chatReplyJob = serviceScope.launch {
+                val reply = hybridBrain.askAboutScreen(contextSnapshot, stats, text, liveFrame, LiveScreenHub.currentLabel)
+                    ?: hybridBrain.localReply(text, contextSnapshot, stats).copy(
+                        result = "Live gagal: ${hybridBrain.lastAiError ?: "tanpa jawaban"}"
+                    )
+                finishChatReply(reply, speakReply)
+            }
+            return
+        }
+
+        if (mode == OverlayPrefs.MODE_FAST) {
+            chatReplyJob = serviceScope.launch {
+                finishChatReply(hybridBrain.localReply(text, contextSnapshot, stats, cause = "mode Cepat"), speakReply)
+            }
+            return
+        }
 
         maybeAskTermuxPermission()
 
-        val contextSnapshot = history.toList()
         chatReplyJob = serviceScope.launch {
             // serviceScope memakai Main.immediate; rule-based tidak melakukan I/O,
             // jadi bubble terisi pada frame yang sama (tanpa jeda).
             val localReply = hybridBrain.localReply(text, contextSnapshot, stats)
-            showBubble(localReply.text, durationMs = 9_000)
-            updateChatStatus("💭 ${localReply.text}")
+            if (mode == OverlayPrefs.MODE_AI && TermuxAgentBridge.isTermuxInstalled(this@OverlayService)) {
+                showBubble("Hmm... bentar ya~", durationMs = 9_000)
+                updateChatStatus("💭 Hikari sedang berpikir...")
+                showTemporaryExpression("think", 4_000L)
+            } else {
+                showBubble(localReply.text, durationMs = 9_000)
+                updateChatStatus("💭 ${localReply.text}")
+            }
 
             // Coba AI Agent Termux. isAiConfigured() = Termux terpasang; kalau gagal,
             // HybridBrain mengembalikan null dan error disimpan di lastAiError.
@@ -1175,6 +1272,8 @@ class OverlayService : Service() {
     private fun finishChatReply(reply: HybridBrain.Reply, speakReply: Boolean) {
         history.add(CompanionMessage(reply.text, MessageSender.HIKARI))
         trimHistory()
+        ChatLog.append(this, fromUser = false, text = reply.text)
+        appendHistoryLine(false, reply.text)
 
         showBubble(reply.text, durationMs = 9_000)
         OverlayPrefs.saveLastMessage(this, reply.text)
@@ -1232,13 +1331,21 @@ class OverlayService : Service() {
                     })
                 } catch (_: Exception) {}
             }
-            CommandRouter.INTENT_SETTINGS -> {
-                try {
-                    startActivity(Intent(this, VoiceActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    })
-                } catch (_: Exception) {}
+            CommandRouter.INTENT_SETTINGS -> openActivity(SettingsActivity::class.java)
+            AssistantRouter.INTENT_OPEN_GAME -> openActivity(MiniGameActivity::class.java)
+            AssistantRouter.INTENT_OPEN_WARDROBE -> openActivity(WardrobeActivity::class.java)
+            AssistantRouter.INTENT_OPEN_REMINDERS -> Unit
+            AssistantRouter.INTENT_CHAT_CLEARED -> renderChatHistory()
+            AssistantRouter.INTENT_LIVE_START -> {
+                if (LiveScreenHub.isOn) {
+                    LiveScreenService.send(this, LiveScreenService.ACTION_RESUME)
+                } else {
+                    openActivity(LiveConsentActivity::class.java)
+                }
             }
+            AssistantRouter.INTENT_LIVE_STOP -> LiveScreenService.send(this, LiveScreenService.ACTION_STOP)
+            AssistantRouter.INTENT_LIVE_PAUSE -> LiveScreenService.send(this, LiveScreenService.ACTION_PAUSE)
+            AssistantRouter.INTENT_LIVE_RESUME -> LiveScreenService.send(this, LiveScreenService.ACTION_RESUME)
         }
     }
 
@@ -1447,6 +1554,7 @@ class OverlayService : Service() {
             energy = (stats.energy + energyDelta).coerceIn(0, 100)
         ).clamped()
         OverlayPrefs.saveLastInteraction(this, System.currentTimeMillis())
+        checkWardrobeUnlock()
         if (persist) { saveStats(); updateUi() }
     }
 
@@ -1482,7 +1590,7 @@ class OverlayService : Service() {
                         justReactedToTime = true
                     }
                 }
-                if (!justReactedToTime) maybeSpontaneous()
+                if (!justReactedToTime && !maybeGreet(cal)) maybeSpontaneous()
             }
         }
     }
@@ -1919,6 +2027,195 @@ class OverlayService : Service() {
 
     private fun saveStats() { OverlayPrefs.saveStats(this, stats) }
 
+    private fun openActivity(cls: Class<*>) {
+        try {
+            startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            debugResult = "gagal membuka ${cls.simpleName}: ${e.message}"
+        }
+    }
+
+    // ---------------- Riwayat chat & balas cepat ----------------
+
+    private fun renderChatHistory() {
+        val view = chatView ?: return
+        val scroll = view.findViewById<View>(R.id.overlayChatHistoryScroll) ?: return
+        val list = view.findViewById<android.widget.LinearLayout>(R.id.overlayChatHistory) ?: return
+        scroll.visibility = if (historyVisible) View.VISIBLE else View.GONE
+        list.removeAllViews()
+        if (!historyVisible) return
+        val entries = ChatLog.all(this)
+        if (entries.isEmpty()) {
+            list.addView(historyLine(false, "Belum ada obrolan. Yuk ngobrol~"))
+        } else {
+            entries.takeLast(60).forEach { list.addView(historyLine(it.fromUser, it.text)) }
+        }
+        scroll.post { (scroll as? android.widget.ScrollView)?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun appendHistoryLine(fromUser: Boolean, text: String) {
+        if (!historyVisible) return
+        val view = chatView ?: return
+        val list = view.findViewById<android.widget.LinearLayout>(R.id.overlayChatHistory) ?: return
+        list.addView(historyLine(fromUser, text))
+        while (list.childCount > 80) list.removeViewAt(0)
+        val scroll = view.findViewById<android.widget.ScrollView>(R.id.overlayChatHistoryScroll)
+        scroll?.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun historyLine(fromUser: Boolean, text: String): View {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 12f
+        tv.setTextColor(Color.WHITE)
+        tv.setPadding(dp(10), dp(5), dp(10), dp(5))
+        tv.setBackgroundResource(if (fromUser) R.drawable.overlay_input_bg else R.drawable.overlay_bubble_bg)
+        val lp = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.topMargin = dp(3)
+        lp.gravity = if (fromUser) Gravity.END else Gravity.START
+        tv.layoutParams = lp
+        tv.maxWidth = dp(250)
+        return tv
+    }
+
+    private fun renderQuickReplies() {
+        val row = chatView?.findViewById<android.widget.LinearLayout>(R.id.overlayQuickReplies) ?: return
+        row.removeAllViews()
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val chips = mutableListOf<String>()
+        chips += when (hour) {
+            in 4..10 -> "Selamat pagi!"
+            in 11..14 -> "Udah makan siang?"
+            in 15..18 -> "Capek nih hari ini"
+            else -> "Belum ngantuk~"
+        }
+        chips += listOf("Lagi apa?", "Ceritain sesuatu dong", "Main game yuk", "Kamu ingat apa tentang aku?")
+        if (LiveScreenHub.state == LiveScreenHub.State.ACTIVE) chips.add(0, "Lagi lihat apa di layarku?")
+        if (stats.hunger < 40) chips += "Ayo makan"
+        chips.forEach { label ->
+            val chip = TextView(this)
+            chip.text = label
+            chip.textSize = 11f
+            chip.setTextColor(Color.WHITE)
+            chip.setBackgroundResource(R.drawable.bg_chip)
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5))
+            chip.setOnClickListener { handleUserMessage(label, speakReply = true) }
+            val lp = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.marginEnd = dp(5)
+            row.addView(chip, lp)
+        }
+    }
+
+    // ---------------- Pengingat ----------------
+
+    private fun handleReminder(title: String) {
+        if (characterView == null) return
+        val text = "Hei, pengingat: $title!"
+        enterActivity(HikariActivity.TALK, manual = true)
+        showBubble(text, durationMs = 12_000)
+        showTemporaryExpression("wave", 5_000L)
+        vibrate(400L)
+        ensureOverlayVoice()
+        voiceEngine.speak(text, EmotionEngine.toneForSpeech(text, stats), force = true)
+        OverlayPrefs.saveLastMessage(this, text)
+        ChatLog.append(this, fromUser = false, text = text)
+    }
+
+    // ---------------- Sapaan harian ----------------
+
+    /** Sapa sekali per hari per slot: pagi, siang, malam. @return true bila menyapa. */
+    private fun maybeGreet(cal: Calendar): Boolean {
+        if (!OverlayPrefs.isGreetingsEnabled(this)) return false
+        if (currentActivity == HikariActivity.TALK || System.currentTimeMillis() - lastUserTalkAt < 60_000L) return false
+        val minutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val slot = when (minutes) {
+            in 6 * 60 until 9 * 60 -> "pagi"
+            in 11 * 60 + 30 until 13 * 60 -> "siang"
+            in 21 * 60 until 22 * 60 -> "malam"
+            else -> return false
+        }
+        val day = cal.get(Calendar.DAY_OF_YEAR)
+        if (OverlayPrefs.getGreetingDay(this, slot) == day) return false
+        OverlayPrefs.setGreetingDay(this, slot, day)
+
+        val name = com.hikari.pocketcompanion.data.UserMemory.userName(this)
+        val call = if (name.isNotBlank()) " $name" else ""
+        val upcoming = com.hikari.pocketcompanion.data.ReminderStore.all(this)
+            .firstOrNull { it.at > System.currentTimeMillis() && it.at - System.currentTimeMillis() < 12 * 3_600_000L }
+        val extra = upcoming?.let { " Jangan lupa: ${it.title}, ${com.hikari.pocketcompanion.data.ReminderStore.formatTime(it.at)}." }.orEmpty()
+        val text = when (slot) {
+            "pagi" -> pick("Selamat pagi$call! Semangat hari ini ya~", "Pagi$call~ udah sarapan belum?", "Ohayou$call! Hari baru, semangat baru, hehe")
+            "siang" -> pick("Siang$call~ jangan lupa makan siang ya!", "Udah jam makan siang nih$call, istirahat dulu yuk~")
+            else -> pick("Malam$call~ jangan begadang ya, hehe", "Udah malam$call, istirahat yang cukup ya~")
+        } + extra
+        enterActivity(HikariActivity.TALK, manual = false)
+        showBubble(text, durationMs = 10_000)
+        showTemporaryExpression(if (slot == "malam") "sleepy" else "happy", 4_000L)
+        ensureOverlayVoice()
+        voiceEngine.speak(text, EmotionEngine.toneForSpeech(text, stats))
+        OverlayPrefs.saveLastMessage(this, text)
+        ChatLog.append(this, fromUser = false, text = text)
+        return true
+    }
+
+    // ---------------- Lemari ----------------
+
+    private fun applyWardrobe() {
+        val outfit = Wardrobe.outfit(OverlayPrefs.getOutfit(this))
+        val accessory = Wardrobe.accessory(OverlayPrefs.getAccessory(this))
+        sendToCharacter("setOutfit", outfit.filter)
+        sendToCharacter("setAccessory", accessory.symbol)
+    }
+
+    private fun checkWardrobeUnlock() {
+        val count = Wardrobe.unlockedCount(stats.affection)
+        if (lastUnlockCount >= 0 && count > lastUnlockCount && characterView != null) {
+            showBubble("Yeay! Ada baju/aksesori baru kebuka di Lemari~", durationMs = 6_000)
+            showTemporaryExpression("happy", 3_000L)
+        }
+        lastUnlockCount = count
+    }
+
+    // ---------------- Bagikan Layar Live ----------------
+
+    private fun updateLiveBadge() {
+        val badge = characterView?.findViewById<TextView>(R.id.characterLiveBadge) ?: return
+        when (LiveScreenHub.state) {
+            LiveScreenHub.State.OFF -> badge.visibility = View.GONE
+            LiveScreenHub.State.ACTIVE -> { badge.text = "● LIVE"; badge.visibility = View.VISIBLE }
+            LiveScreenHub.State.PAUSED -> { badge.text = "❚❚ LIVE"; badge.visibility = View.VISIBLE }
+            LiveScreenHub.State.BLOCKED -> { badge.text = "🔒 LIVE"; badge.visibility = View.VISIBLE }
+        }
+        hudView?.findViewById<Button>(R.id.btnLive)?.text =
+            if (LiveScreenHub.isOn) "Stop Live" else getString(R.string.action_live)
+    }
+
+    /** Mode "Teman nonton": komentar singkat saat layar berubah (jeda diatur service). */
+    private fun maybeLiveComment() {
+        if (characterView == null) return
+        if (liveCommentJob?.isActive == true || chatReplyJob?.isActive == true) return
+        if (currentActivity == HikariActivity.TALK || System.currentTimeMillis() - lastUserTalkAt < 20_000L) return
+        val frame = LiveScreenHub.latestFrame() ?: return
+        liveCommentJob = serviceScope.launch {
+            val reply = hybridBrain.askAboutScreen(history.toList(), stats, null, frame, LiveScreenHub.currentLabel)
+                ?: return@launch
+            history.add(CompanionMessage(reply.text, MessageSender.HIKARI))
+            trimHistory()
+            ChatLog.append(this@OverlayService, fromUser = false, text = reply.text)
+            showBubble(reply.text, durationMs = 9_000)
+            showTemporaryExpression(EmotionEngine.toneForSpeech(reply.text, stats).expression, 5_000L)
+            ensureOverlayVoice()
+            voiceEngine.speak(reply.text, EmotionEngine.toneForSpeech(reply.text, stats))
+            OverlayPrefs.saveLastMessage(this@OverlayService, reply.text)
+        }
+    }
+
     private fun stopOverlay() {
         if (voiceEnginesReady) {
             speech.cancel()
@@ -1931,6 +2228,7 @@ class OverlayService : Service() {
         bubbleJob?.cancel(); bubbleJob = null
         activityJob?.cancel(); activityJob = null
         screenJob?.cancel(); screenJob = null
+        liveCommentJob?.cancel(); liveCommentJob = null
         lastScreenPackage = ""
         debugJob?.cancel(); debugJob = null
         flingJob?.cancel(); flingJob = null

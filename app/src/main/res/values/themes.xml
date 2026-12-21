@@ -1,11 +1,69 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.HikariPocketCompanion" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/hikari_primary</item>
-        <item name="colorSecondary">@color/hikari_accent</item>
+        <item name="colorPrimary">@color/ui_btn</item>
+        <item name="colorOnPrimary">@color/ui_btn_text</item>
+        <item name="colorSecondary">@color/ui_accent</item>
+        <item name="colorSurface">@color/ui_bg</item>
+        <item name="colorOnSurface">@color/ui_text</item>
+        <item name="android:colorBackground">@color/ui_bg</item>
+        <item name="android:windowBackground">@color/ui_bg</item>
+        <item name="android:statusBarColor">@color/ui_bg</item>
+        <item name="android:navigationBarColor">@color/ui_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:textColorPrimary">@color/ui_text</item>
+        <item name="android:textColorSecondary">@color/ui_subtle</item>
     </style>
 
     <style name="Theme.HikariPocketCompanion.Dialog" parent="Theme.Material3.DayNight.Dialog.Alert">
-        <item name="colorPrimary">@color/hikari_primary</item>
-        <item name="colorSecondary">@color/hikari_accent</item>
+        <item name="colorPrimary">@color/ui_btn</item>
+        <item name="colorSecondary">@color/ui_accent</item>
+    </style>
+
+    <!-- Activity tanpa tampilan sendiri (hanya dialog izin) -->
+    <style name="Theme.HikariPocketCompanion.Translucent" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- Komponen tampilan minimalis -->
+    <style name="Ui.Title" parent="">
+        <item name="android:textColor">@color/ui_text</item>
+        <item name="android:textSize">22sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="Ui.Section" parent="">
+        <item name="android:textColor">@color/ui_subtle</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:layout_marginBottom">6dp</item>
+    </style>
+    <style name="Ui.Body" parent="">
+        <item name="android:textColor">@color/ui_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="Ui.Caption" parent="">
+        <item name="android:textColor">@color/ui_subtle</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="Ui.Button.Primary" parent="Widget.Material3.Button">
+        <item name="android:minHeight">52dp</item>
+        <item name="backgroundTint">@color/ui_btn</item>
+        <item name="android:textColor">@color/ui_btn_text</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+    <style name="Ui.Button.Secondary" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:minHeight">44dp</item>
+        <item name="android:textColor">@color/ui_text</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="strokeColor">@color/ui_divider</item>
+        <item name="cornerRadius">12dp</item>
     </style>
 </resources>

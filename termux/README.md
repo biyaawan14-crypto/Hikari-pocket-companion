@@ -55,6 +55,12 @@ memakai API key yang **sudah ada** untuk AI Agent (`GROQ_API_KEY` di env atau
 cp hikari-vision.sh hikari-vision.py ~/ai-agent/ && chmod +x ~/ai-agent/hikari-vision.sh
 ```
 
+Cek apakah key & model terbaca (key tidak ditampilkan):
+
+```bash
+python ~/ai-agent/hikari-vision.py --cek
+```
+
 Opsional di `~/ai-agent/.env`: `HIKARI_VISION_MODEL=...` (model vision lain),
 `HIKARI_VISION_URL=...` dan `HIKARI_VISION_KEY_VAR=...` untuk provider OpenAI-compatible lain.
 

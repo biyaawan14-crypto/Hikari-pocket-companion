@@ -115,7 +115,7 @@ class MainActivity : AppCompatActivity() {
 
         UiKit.section(body, "Ngobrol")
         UiKit.row(body, R.drawable.ic_ui_chat, "Chat", "Ketik ke Hikari di atas layar") { launchOverlay(OverlayService.ACTION_OPEN_CHAT) }
-        UiKit.row(body, R.drawable.ic_ui_mic, "Bicara", "Ngobrol pakai suara") { launchOverlay(OverlayService.ACTION_OPEN_VOICE) }
+        UiKit.row(body, R.drawable.ic_ui_mic, "Ngobrol Live", "Ngobrol suara terus, bisa disela") { launchOverlay(OverlayService.ACTION_CONVERSATION) }
         liveRow = UiKit.row(body, R.drawable.ic_ui_screen, "Bagikan Layar Live", "Hikari ikut melihat layarmu") {
             startActivity(Intent(this, LiveConsentActivity::class.java))
         }
@@ -245,7 +245,7 @@ class MainActivity : AppCompatActivity() {
         intent.removeExtra(EXTRA_WIDGET_ACTION)
         when (action) {
             "chat" -> launchOverlay(OverlayService.ACTION_OPEN_CHAT)
-            "voice" -> launchOverlay(OverlayService.ACTION_OPEN_VOICE)
+            "voice" -> launchOverlay(OverlayService.ACTION_CONVERSATION)
             "toggle" -> toggleCompanion()
         }
     }

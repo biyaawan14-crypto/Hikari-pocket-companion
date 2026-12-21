@@ -214,6 +214,18 @@ class SettingsActivity : AppCompatActivity() {
         UiKit.section(body, "Lainnya")
         UiKit.switchRow(body, "Sapaan harian", "Pagi, siang, dan malam Hikari menyapa sendiri",
             OverlayPrefs.isGreetingsEnabled(this)) { OverlayPrefs.setGreetingsEnabled(this, it) }
+        UiKit.switchRow(body, "Tombol pinggir", "Garis kecil di tepi kanan: ketuk = chat, tahan = ngobrol Live",
+            OverlayPrefs.isEdgeButtonEnabled(this)) {
+            OverlayPrefs.setEdgeButtonEnabled(this, it)
+            if (com.hikari.pocketcompanion.service.OverlayService.isRunning) {
+                try {
+                    startService(Intent(this, com.hikari.pocketcompanion.service.OverlayService::class.java)
+                        .setAction(com.hikari.pocketcompanion.service.OverlayService.ACTION_REFRESH_EDGE))
+                } catch (_: Exception) {}
+            }
+        }
+        UiKit.switchRow(body, "Sela Hikari dengan suara", "Saat ngobrol Live, bicara untuk memotong Hikari (lebih bagus pakai earphone)",
+            OverlayPrefs.isBargeInEnabled(this)) { OverlayPrefs.setBargeInEnabled(this, it) }
         UiKit.row(body, R.drawable.ic_ui_eye, "Kesadaran layar (lama)", "Reaksi ringan dari label aplikasi") {
             startActivity(Intent(this, ScreenAwarenessActivity::class.java))
         }

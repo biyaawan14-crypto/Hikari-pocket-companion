@@ -45,6 +45,22 @@ class VoiceEngine(private val context: Context) {
 
     /** Dipanggil saat Hikari mulai/selesai berbicara (untuk indikator UI & avatar). */
     var onSpeakingChanged: ((Boolean) -> Unit)? = null
+        set(value) {
+            field = { speaking: Boolean ->
+                isSpeaking = speaking
+                value?.invoke(speaking)
+            }
+        }
+
+    /** True selama suara Hikari sedang diputar. */
+    @Volatile
+    var isSpeaking = false
+        private set
+
+    /** Teks yang sedang/terakhir diucapkan (untuk membedakan gema suara Hikari dari suara User). */
+    @Volatile
+    var currentText: String = ""
+        private set
 
     /** Alasan terakhir Edge TTS gagal (ditampilkan di panel pengaturan), null = sehat. */
     @Volatile
@@ -148,6 +164,7 @@ class VoiceEngine(private val context: Context) {
         if (!force && !OverlayPrefs.isVoiceEnabled(context)) return
         val spoken = SpeechText.clean(text)
         if (spoken.isBlank()) return
+        currentText = spoken
 
         stopPlayback()
         if (usesEdge()) speakEdge(spoken, tone) else speakAndroid(spoken, tone)

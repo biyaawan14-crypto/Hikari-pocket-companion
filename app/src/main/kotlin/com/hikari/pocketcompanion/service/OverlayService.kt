@@ -148,6 +148,8 @@ class OverlayService : Service() {
         const val ACTION_APPLY_WARDROBE = "com.hikari.pocketcompanion.action.APPLY_WARDROBE"
         const val ACTION_LIVE_STATE = "com.hikari.pocketcompanion.action.LIVE_STATE"
         const val ACTION_LIVE_COMMENT = "com.hikari.pocketcompanion.action.LIVE_COMMENT"
+        const val ACTION_REFRESH_EDGE = "com.hikari.pocketcompanion.action.REFRESH_EDGE"
+        const val ACTION_CONVERSATION = "com.hikari.pocketcompanion.action.CONVERSATION"
 
         private const val SCREEN_POLL_MS = 10_000L
         private const val SCREEN_COMMENT_GAP_MS = 30_000L
@@ -203,6 +205,18 @@ class OverlayService : Service() {
     private var historyVisible = false
     private var liveCommentJob: Job? = null
     private var lastUnlockCount = -1
+
+    // Mode ngobrol terus (Live ala Gemini)
+    private var conversationMode = false
+    private var conversationMuted = false
+    private var conversationMisses = 0
+    private var conversationListenJob: Job? = null
+    private var revealJob: Job? = null
+    private var lastLiveState = LiveScreenHub.State.OFF
+
+    // Tombol kecil di pinggir layar untuk membuka bar chat dari mana saja
+    private var edgeView: View? = null
+    private var edgeParams: WindowManager.LayoutParams? = null
     private var activityJob: Job? = null
     private var screenJob: Job? = null
 
@@ -383,7 +397,25 @@ class OverlayService : Service() {
                 showBubble(pick("Gimana, cocok nggak?", "Baju baru, yeay~", "Hehe, aku cantik nggak?"), 4_000)
                 showTemporaryExpression("happy", 3_000L)
             }
-            ACTION_LIVE_STATE -> updateLiveBadge()
+            ACTION_LIVE_STATE -> {
+                updateLiveBadge()
+                // Layar baru mulai dibagikan: langsung masuk mode ngobrol (seperti Gemini Live).
+                val state = LiveScreenHub.state
+                if (lastLiveState == LiveScreenHub.State.OFF && state == LiveScreenHub.State.ACTIVE &&
+                    characterView != null && !conversationMode
+                ) {
+                    openChatBar(showKeyboard = false)
+                    enterConversation()
+                }
+                lastLiveState = state
+                if (conversationMode) refreshLiveLabel()
+            }
+            ACTION_REFRESH_EDGE -> refreshEdgeButton()
+            ACTION_CONVERSATION -> {
+                if (characterView == null) startOverlay()
+                openChatBar(showKeyboard = false)
+                enterConversation()
+            }
             ACTION_LIVE_COMMENT -> maybeLiveComment()
             else -> startOverlay()
         }
@@ -464,6 +496,7 @@ class OverlayService : Service() {
         checkMorningWakeUp()
         lastUnlockCount = Wardrobe.unlockedCount(stats.affection)
         updateLiveBadge()
+        refreshEdgeButton()
     }
 
     /** Seed fase waktu dan jadwalkan "bangun tidur" sekali sehari bila start saat pagi. */
@@ -726,6 +759,12 @@ class OverlayService : Service() {
     private fun handleCharacterTap(e: MotionEvent) {
         val now = System.currentTimeMillis()
         if (now < tapCooldownUntil) return
+        // Ketuk saat Hikari bicara = sela: diam dan (di mode ngobrol) langsung mendengarkan.
+        if (voiceEnginesReady && voiceEngine.isSpeaking) {
+            tapCooldownUntil = now + 350L
+            interruptHikari()
+            return
+        }
         tapCooldownUntil = now + 350L
         bumpInteraction(funDelta = 3, affectionDelta = 1, moodDelta = 2)
         sendTouchToModel("tap", e)
@@ -736,14 +775,18 @@ class OverlayService : Service() {
         playTone()
     }
 
+    /** Ketuk dua kali Hikari = buka bar chat (seperti memanggil asisten). */
     private fun handleCharacterDoubleTap(e: MotionEvent) {
-        bumpInteraction(funDelta = 8, affectionDelta = 3, moodDelta = 6)
+        bumpInteraction(funDelta = 4, affectionDelta = 2, moodDelta = 3)
         sendTouchToModel("double", e)
-        showHearts("♥♥")
-        if (use3DFallback) characterContainer()?.let { playJumpAnimation(it) }
-        showBubble(pick("Wah, semangat banget~!", "Hihi, dipeluk terus~ 💕"))
-        vibrate(45L)
-        playTone()
+        showHearts("♥")
+        vibrate(30L)
+        if (chatView == null) {
+            openChatBar(showKeyboard = true)
+            showBubble(pick("Iya? Mau ngobrol apa~", "Aku di sini, tanya aja~"))
+        } else {
+            showBubble(pick("Wah, semangat banget~!", "Hihi~"))
+        }
     }
 
     private fun handleCharacterLongPress(e: MotionEvent) {
@@ -958,17 +1001,21 @@ class OverlayService : Service() {
         view.findViewById<View>(R.id.btnOverlayMic).setOnClickListener {
             if (speech.isListening()) stopOverlayListening() else startOverlayListening()
         }
-        view.findViewById<View>(R.id.btnOverlayLive)?.setOnClickListener {
-            if (LiveScreenHub.isOn) {
-                LiveScreenService.send(this, LiveScreenService.ACTION_STOP)
-                updateChatStatus("Live dihentikan.")
-            } else {
-                openActivity(LiveConsentActivity::class.java)
-            }
+        view.findViewById<View>(R.id.btnOverlayLive)?.setOnClickListener { enterConversation() }
+        view.findViewById<View>(R.id.btnLiveEnd)?.setOnClickListener { endConversation(announce = true) }
+        view.findViewById<View>(R.id.btnLiveMute)?.setOnClickListener { toggleConversationMute() }
+        view.findViewById<View>(R.id.btnLiveScreen)?.setOnClickListener { toggleScreenShare() }
+        view.findViewById<View>(R.id.btnOverlayShareScreen)?.setOnClickListener {
+            view.findViewById<View>(R.id.overlayChatActionsScroll)?.visibility = View.GONE
+            setMoreIcon(view, false)
+            toggleScreenShare()
         }
+        // "+" membuka menu; saat menu terbuka ikon jadi "x" untuk menutup MENU saja (bukan bar).
         view.findViewById<View>(R.id.btnOverlayMore)?.setOnClickListener {
             val actions = view.findViewById<View>(R.id.overlayChatActionsScroll)
-            actions.visibility = if (actions.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            val open = actions.visibility != View.VISIBLE
+            actions.visibility = if (open) View.VISIBLE else View.GONE
+            setMoreIcon(view, open)
         }
         view.findViewById<View>(R.id.btnOverlayVoiceSettings).setOnClickListener {
             openActivity(SettingsActivity::class.java)
@@ -981,10 +1028,10 @@ class OverlayService : Service() {
             val chips = view.findViewById<View>(R.id.overlayQuickRepliesScroll)
             chips.visibility = if (chips.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        view.findViewById<View>(R.id.btnOverlayChatClose).setOnClickListener { closeChatBar() }
-        // Ketuk di luar bar = tutup (kecuali sedang mendengarkan / mengetik).
+        // Ketuk di luar bar = tutup (kecuali mode ngobrol, sedang mendengarkan / mengetik).
         view.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_OUTSIDE &&
+                !conversationMode &&
                 !(voiceEnginesReady && speech.isListening()) &&
                 input.text.isNullOrBlank()
             ) {
@@ -1005,6 +1052,7 @@ class OverlayService : Service() {
         renderQuickReplies()
         renderChatHistory()
         updateLiveBadge()
+        edgeView?.visibility = View.GONE
         if (voiceEnginesReady && speech.isListening()) updateMicButton(true)
         if (showKeyboard) focusChatInput(view)
     }
@@ -1052,10 +1100,22 @@ class OverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     autoWalkPausedUntil = System.currentTimeMillis() + 2_500L
+                    // Geser ke bawah dari posisi paling bawah = tutup bar.
+                    if (event.actionMasked == MotionEvent.ACTION_UP &&
+                        event.rawY - touchY > dp(70) && params.y <= dp(12)
+                    ) {
+                        root.post { closeChatBar() }
+                    }
                 }
             }
             true
         }
+    }
+
+    private fun setMoreIcon(view: View, menuOpen: Boolean) {
+        view.findViewById<ImageView>(R.id.btnOverlayMore)?.setImageResource(
+            if (menuOpen) R.drawable.ic_ui_close else R.drawable.ic_ui_plus
+        )
     }
 
     private fun submitOverlayChat() {
@@ -1075,6 +1135,7 @@ class OverlayService : Service() {
 
     private fun closeChatBar(cancelListening: Boolean = true) {
         val view = chatView ?: return
+        if (conversationMode) endConversation(announce = false)
         if (cancelListening && voiceEnginesReady && speech.isListening()) {
             speech.cancel()
             speechSpeaking = false
@@ -1083,6 +1144,8 @@ class OverlayService : Service() {
         try { windowManager?.removeView(view) } catch (_: Exception) {}
         chatView = null
         chatParams = null
+        historyVisible = false
+        if (OverlayPrefs.isEdgeButtonEnabled(this)) edgeView?.visibility = View.VISIBLE
     }
 
     /**
@@ -1114,23 +1177,21 @@ class OverlayService : Service() {
             if (!ok) updateChatStatus(getString(R.string.overlay_chat_tts_unavailable))
         }
         voiceEngine.onSpeakingChanged = { speaking ->
-            if (speaking) {
-                updateChatStatus(getString(R.string.overlay_chat_speaking))
-            } else if (!(voiceEnginesReady && speech.isListening())) {
-                updateChatStatus(getString(R.string.overlay_chat_status))
-            }
+            serviceScope.launch { onHikariSpeakingChanged(speaking) }
         }
 
         speech.onState = { state ->
             when (state) {
                 SpeechInputEngine.State.LISTENING -> {
                     speechSpeaking = true
-                    updateChatStatus(getString(R.string.overlay_chat_listening))
+                    if (conversationMode) refreshLiveLabel()
+                    else updateChatStatus(getString(R.string.overlay_chat_listening))
                     updateMicButton(true)
                 }
                 SpeechInputEngine.State.PROCESSING -> {
                     speechSpeaking = false
-                    updateChatStatus(getString(R.string.overlay_chat_processing))
+                    if (conversationMode) setLiveLabel("Memahami...")
+                    else updateChatStatus(getString(R.string.overlay_chat_processing))
                     updateMicButton(false)
                 }
                 SpeechInputEngine.State.IDLE -> {
@@ -1140,27 +1201,42 @@ class OverlayService : Service() {
             }
         }
         speech.onPartial = { text ->
-            if (text.isNotBlank()) updateChatStatus("🎤 Kamu: $text")
+            if (text.isNotBlank()) {
+                if (conversationMode) {
+                    // Sela dengan suara: kata-kata baru yang bukan gema suara Hikari.
+                    if (voiceEngine.isSpeaking && isUserVoice(text)) interruptHikari(listen = false)
+                    if (!voiceEngine.isSpeaking) setLiveLabel("🎤 $text")
+                } else {
+                    updateChatStatus("🎤 Kamu: $text")
+                }
+            }
         }
         speech.onText = { text ->
             updateMicButton(false)
-            handleUserMessage(text, speakReply = true)
+            if (conversationMode && voiceEngine.isSpeaking && !isUserVoice(text)) {
+                // Yang terdengar cuma suara Hikari sendiri: dengarkan lagi.
+                scheduleConversationListen(300L)
+            } else {
+                conversationMisses = 0
+                if (voiceEngine.isSpeaking) voiceEngine.stop()
+                handleUserMessage(text, speakReply = true)
+            }
         }
         speech.onError = { message ->
             speechSpeaking = false
             updateMicButton(false)
-            updateChatStatus(message)
+            if (conversationMode) onConversationSpeechError(message) else updateChatStatus(message)
         }
 
         voiceEnginesReady = true
     }
 
     /** Mikrofon aktif HANYA setelah tombol mic ditekan dan izin diberikan. */
-    private fun startOverlayListening() {
+    private fun startOverlayListening(interruptSpeech: Boolean = true) {
         openChatBar(showKeyboard = false)
         ensureOverlayVoice()
         if (speech.isListening()) return
-        voiceEngine.stop()
+        if (interruptSpeech) voiceEngine.stop()
 
         val granted = ContextCompat.checkSelfPermission(
             this, Manifest.permission.RECORD_AUDIO
@@ -1202,6 +1278,8 @@ class OverlayService : Service() {
         ChatLog.append(this, fromUser = true, text = text)
         appendHistoryLine(true, text)
         LiveScreenService.lastInteractionAt = System.currentTimeMillis()
+        conversationListenJob?.cancel()
+        if (conversationMode) setLiveLabel("Berpikir...")
 
         // Pengguna mengajak bicara: hentikan aktivitas mandiri apa pun dan dengarkan.
         val now = System.currentTimeMillis()
@@ -1342,7 +1420,8 @@ class OverlayService : Service() {
         ChatLog.append(this, fromUser = false, text = reply.text)
         appendHistoryLine(false, reply.text)
 
-        showBubble(reply.text, durationMs = 9_000)
+        // Jawaban AI muncul bertahap kata demi kata; balasan lokal langsung utuh.
+        if (reply.source.startsWith("AI")) revealBubble(reply.text) else showBubble(reply.text, durationMs = 9_000)
         OverlayPrefs.saveLastMessage(this, reply.text)
         val statusIcon = if (reply.source.startsWith("AI")) "🤖" else "💬"
         updateChatStatus("$statusIcon ${reply.text}")
@@ -1357,7 +1436,12 @@ class OverlayService : Service() {
             ensureOverlayVoice()
             val tone = EmotionEngine.toneForSpeech(reply.text, stats)
                 .copy(expression = expression)
-            voiceEngine.speak(reply.text, tone)
+            // Di mode ngobrol Hikari selalu menjawab dengan suara (seperti Gemini Live).
+            voiceEngine.speak(reply.text, tone, force = conversationMode)
+        }
+        if (conversationMode) {
+            // Kalau suara tidak diputar, langsung dengarkan lagi; kalau diputar, tunggu selesai.
+            scheduleConversationListen(if (voiceEngine.isSpeaking) 600L else 1_200L)
         }
         saveStats()
         updateUi()
@@ -1779,7 +1863,8 @@ class OverlayService : Service() {
         }
     }
 
-    private fun showBubble(text: String, durationMs: Long = 3_200) {
+    private fun showBubble(text: String, durationMs: Long = 3_200, fromReveal: Boolean = false) {
+        if (!fromReveal) revealJob?.cancel()
         val bubble = characterView?.findViewById<TextView>(R.id.characterBubble) ?: return
         lastBubbleAt = System.currentTimeMillis()
         bubble.text = text
@@ -2124,6 +2209,288 @@ class OverlayService : Service() {
 
     private fun saveStats() { OverlayPrefs.saveStats(this, stats) }
 
+    // ---------------- Jawaban bertahap ----------------
+
+    /** Tampilkan jawaban kata demi kata (Termux mengirim jawaban utuh sekaligus). */
+    private fun revealBubble(text: String) {
+        revealJob?.cancel()
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size <= 3) {
+            showBubble(text, durationMs = 9_000)
+            return
+        }
+        val stepMs = (1_600L / words.size).coerceIn(25L, 70L)
+        revealJob = serviceScope.launch {
+            val sb = StringBuilder()
+            for (word in words) {
+                if (sb.isNotEmpty()) sb.append(' ')
+                sb.append(word)
+                updateBubbleText(sb.toString())
+                delay(stepMs)
+            }
+            showBubble(text, durationMs = 9_000, fromReveal = true)
+        }
+    }
+
+    // ---------------- Mode ngobrol terus (Live ala Gemini) ----------------
+
+    private fun enterConversation() {
+        val view = chatView ?: run { openChatBar(showKeyboard = false); chatView } ?: return
+        conversationMode = true
+        conversationMuted = false
+        conversationMisses = 0
+        view.findViewById<View>(R.id.overlayInputRow)?.visibility = View.GONE
+        view.findViewById<View>(R.id.overlayChatActionsScroll)?.visibility = View.GONE
+        view.findViewById<View>(R.id.overlayQuickRepliesScroll)?.visibility = View.GONE
+        view.findViewById<View>(R.id.overlayChatStatus)?.visibility = View.GONE
+        view.findViewById<View>(R.id.overlayLiveRow)?.visibility = View.VISIBLE
+        setMoreIcon(view, false)
+        hideKeyboard(view)
+        // Selama ngobrol, bar tidak merebut keyboard/tombol kembali dari aplikasi lain.
+        setChatFocusable(false)
+        updateMuteIcon()
+        refreshLiveLabel()
+        showTemporaryExpression("happy", 2_000L)
+        startOverlayListening()
+    }
+
+    private fun endConversation(announce: Boolean) {
+        if (!conversationMode) return
+        conversationMode = false
+        conversationMuted = false
+        conversationListenJob?.cancel()
+        if (voiceEnginesReady && speech.isListening()) speech.cancel()
+        chatView?.let { view ->
+            view.findViewById<View>(R.id.overlayLiveRow)?.visibility = View.GONE
+            view.findViewById<View>(R.id.overlayInputRow)?.visibility = View.VISIBLE
+        }
+        setChatFocusable(true)
+        updateMicButton(false)
+        if (announce) showBubble(pick("Oke, ngobrolnya selesai~", "Sampai nanti ya~ panggil aku lagi"), 4_000)
+    }
+
+    private fun setChatFocusable(focusable: Boolean) {
+        val view = chatView ?: return
+        val params = chatParams ?: return
+        params.flags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+    }
+
+    private fun toggleConversationMute() {
+        conversationMuted = !conversationMuted
+        if (conversationMuted) {
+            conversationListenJob?.cancel()
+            if (voiceEnginesReady && speech.isListening()) speech.cancel()
+        } else {
+            scheduleConversationListen(200L)
+        }
+        updateMuteIcon()
+        refreshLiveLabel()
+    }
+
+    private fun updateMuteIcon() {
+        chatView?.findViewById<ImageView>(R.id.btnLiveMute)?.setImageResource(
+            if (conversationMuted) R.drawable.ic_ui_mic_off else R.drawable.ic_ui_mic
+        )
+    }
+
+    private fun toggleScreenShare() {
+        if (LiveScreenHub.isOn) {
+            LiveScreenService.send(this, LiveScreenService.ACTION_STOP)
+            showBubble("Oke, aku berhenti lihat layarmu.", 3_000)
+        } else {
+            openActivity(LiveConsentActivity::class.java)
+        }
+    }
+
+    private fun setLiveLabel(text: String) {
+        chatView?.findViewById<TextView>(R.id.overlayLiveLabel)?.text = text
+    }
+
+    private fun refreshLiveLabel() {
+        val prefix = if (LiveScreenHub.state == LiveScreenHub.State.ACTIVE) "Live + layar" else "Live"
+        val state = when {
+            conversationMuted -> "mic dijeda"
+            voiceEnginesReady && voiceEngine.isSpeaking ->
+                if (OverlayPrefs.isBargeInEnabled(this)) "Hikari bicara (bicara/ketuk untuk menyela)" else "Hikari bicara"
+            chatReplyJob?.isActive == true -> "Berpikir..."
+            voiceEnginesReady && speech.isListening() -> "Mendengarkan..."
+            else -> "Siap"
+        }
+        setLiveLabel("$prefix • $state")
+    }
+
+    /** Dengarkan lagi setelah jeda singkat, bila mode ngobrol masih aktif dan Hikari tidak sedang berpikir. */
+    private fun scheduleConversationListen(delayMs: Long) {
+        if (!conversationMode || conversationMuted) return
+        conversationListenJob?.cancel()
+        conversationListenJob = serviceScope.launch {
+            delay(delayMs)
+            if (!conversationMode || conversationMuted || chatView == null) return@launch
+            if (chatReplyJob?.isActive == true) return@launch
+            if (voiceEnginesReady && speech.isListening()) return@launch
+            val speaking = voiceEnginesReady && voiceEngine.isSpeaking
+            if (speaking && !OverlayPrefs.isBargeInEnabled(this@OverlayService)) return@launch
+            // Saat Hikari masih bicara, mic tetap dibuka untuk menyela (tanpa memotong suaranya).
+            startOverlayListening(interruptSpeech = false)
+            refreshLiveLabel()
+        }
+    }
+
+    private fun onHikariSpeakingChanged(speaking: Boolean) {
+        if (conversationMode) {
+            refreshLiveLabel()
+            if (speaking) {
+                if (OverlayPrefs.isBargeInEnabled(this)) scheduleConversationListen(700L)
+            } else {
+                scheduleConversationListen(350L)
+            }
+        } else if (speaking) {
+            updateChatStatus(getString(R.string.overlay_chat_speaking))
+        } else if (!(voiceEnginesReady && speech.isListening())) {
+            updateChatStatus(getString(R.string.overlay_chat_status))
+        }
+    }
+
+    private fun onConversationSpeechError(message: String) {
+        val code = speech.lastErrorCode
+        val quiet = code == android.speech.SpeechRecognizer.ERROR_NO_MATCH ||
+            code == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+        when {
+            quiet && voiceEnginesReady && voiceEngine.isSpeaking -> scheduleConversationListen(300L)
+            quiet -> {
+                conversationMisses++
+                if (conversationMisses >= 3) {
+                    endConversation(announce = false)
+                    showBubble("Aku diam dulu ya~ ketuk tombol Live kalau mau ngobrol lagi.", 6_000)
+                } else {
+                    scheduleConversationListen(400L)
+                }
+            }
+            code == android.speech.SpeechRecognizer.ERROR_CLIENT ||
+                code == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                conversationMisses++
+                if (conversationMisses >= 4) endConversation(announce = true) else scheduleConversationListen(900L)
+            }
+            else -> {
+                endConversation(announce = false)
+                updateChatStatus(message)
+                showBubble(message, 6_000)
+            }
+        }
+    }
+
+    /** Hentikan suara Hikari; di mode ngobrol langsung dengarkan User. */
+    private fun interruptHikari(listen: Boolean = true) {
+        if (!voiceEnginesReady) return
+        voiceEngine.stop()
+        revealJob?.cancel()
+        showTemporaryExpression("talk", 1_500L)
+        if (conversationMode) {
+            refreshLiveLabel()
+            if (listen) scheduleConversationListen(150L)
+        }
+    }
+
+    /**
+     * Bedakan suara User dari gema suara Hikari sendiri yang tertangkap mic:
+     * bila sebagian besar kata juga ada di kalimat yang sedang diucapkan Hikari, itu gema.
+     */
+    private fun isUserVoice(heard: String): Boolean {
+        val norm = { t: String ->
+            t.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").split(Regex("\\s+")).filter { it.length > 1 }
+        }
+        val words = norm(heard)
+        if (words.size < 2) return false
+        val spoken = norm(voiceEngine.currentText).toSet()
+        if (spoken.isEmpty()) return true
+        val overlap = words.count { it in spoken }.toFloat() / words.size
+        return overlap < 0.5f
+    }
+
+    // ---------------- Tombol pinggir ----------------
+
+    private fun refreshEdgeButton() {
+        val manager = windowManager ?: return
+        val enabled = OverlayPrefs.isEdgeButtonEnabled(this)
+        if (!enabled) {
+            edgeView?.let { try { manager.removeView(it) } catch (_: Exception) {} }
+            edgeView = null
+            edgeParams = null
+            return
+        }
+        if (edgeView != null) return
+
+        val handle = android.widget.FrameLayout(this)
+        val pill = View(this)
+        pill.setBackgroundResource(R.drawable.bg_edge_handle)
+        handle.addView(pill, android.widget.FrameLayout.LayoutParams(dp(6), dp(64), Gravity.CENTER))
+        handle.contentDescription = "Buka chat Hikari"
+        val params = WindowManager.LayoutParams(
+            dp(22), dp(88),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 0
+            y = OverlayPrefs.getEdgeY(this@OverlayService, resources.displayMetrics.heightPixels / 3)
+        }
+
+        var touchY = 0f
+        var startY = 0
+        var moved = false
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (!moved) openChatBar(showKeyboard = true)
+                return true
+            }
+            override fun onLongPress(e: MotionEvent) {
+                if (!moved) {
+                    vibrate(30L)
+                    openChatBar(showKeyboard = false)
+                    enterConversation()
+                }
+            }
+        })
+        handle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchY = event.rawY
+                    startY = params.y
+                    moved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = (event.rawY - touchY).toInt()
+                    if (abs(dy) > dp(8)) moved = true
+                    if (moved) {
+                        val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+                        params.y = (startY + dy).coerceIn(0, maxY)
+                        try { manager.updateViewLayout(handle, params) } catch (_: Exception) {}
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) OverlayPrefs.setEdgeY(this@OverlayService, params.y)
+                }
+            }
+            detector.onTouchEvent(event)
+            true
+        }
+        try {
+            manager.addView(handle, params)
+            edgeView = handle
+            edgeParams = params
+            if (chatView != null) handle.visibility = View.GONE
+        } catch (e: Exception) {
+            android.util.Log.w("HikariOverlay", "Tombol pinggir gagal: ${e.message}")
+        }
+    }
+
     private fun openActivity(cls: Class<*>) {
         try {
             startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -2289,7 +2656,7 @@ class OverlayService : Service() {
             LiveScreenHub.State.PAUSED -> { badge.text = "❚❚ LIVE"; badge.visibility = View.VISIBLE }
             LiveScreenHub.State.BLOCKED -> { badge.text = "🔒 LIVE"; badge.visibility = View.VISIBLE }
         }
-        chatView?.findViewById<ImageView>(R.id.btnOverlayLive)?.setColorFilter(
+        chatView?.findViewById<ImageView>(R.id.btnLiveScreen)?.setColorFilter(
             if (LiveScreenHub.state == LiveScreenHub.State.OFF) Color.WHITE else Color.parseColor("#FFFF6B6B")
         )
         hudView?.findViewById<Button>(R.id.btnLive)?.text =
@@ -2329,6 +2696,12 @@ class OverlayService : Service() {
         activityJob?.cancel(); activityJob = null
         screenJob?.cancel(); screenJob = null
         liveCommentJob?.cancel(); liveCommentJob = null
+        conversationMode = false
+        conversationListenJob?.cancel(); conversationListenJob = null
+        revealJob?.cancel(); revealJob = null
+        edgeView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        edgeView = null
+        edgeParams = null
         lastScreenPackage = ""
         debugJob?.cancel(); debugJob = null
         flingJob?.cancel(); flingJob = null

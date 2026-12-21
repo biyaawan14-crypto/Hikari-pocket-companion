@@ -103,7 +103,10 @@ class LiveScreenService : Service() {
         private const val CHANNEL_ID = "hikari_live_channel"
         private const val NOTIFICATION_ID = 1003
         private const val FRAME_INTERVAL_MS = 3_000L
-        private const val MAX_DIMENSION = 720
+        // Gambar dikirim lewat intent RUN_COMMAND (batas Binder ~1 MB, string jadi 2x):
+        // jaga JPEG tetap kecil supaya Termux tidak menolak.
+        private const val MAX_DIMENSION = 640
+        private const val MAX_JPEG_BYTES = 70_000
         private const val IDLE_STOP_MS = 10 * 60_000L
 
         /** Dipanggil overlay setiap User berinteraksi, supaya Live tidak mati sendiri. */
@@ -328,10 +331,16 @@ class LiveScreenService : Service() {
             val p = pixels[((gy * 2 + 1) * h / 16).coerceIn(0, h - 1) * w + ((gx * 2 + 1) * w / 16).coerceIn(0, w - 1)]
             signature[gy * 8 + gx] = ((p shr 16 and 0xFF) + (p shr 8 and 0xFF) + (p and 0xFF)) / 3
         }
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        var quality = 65
+        var bytes: ByteArray
+        do {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            bytes = out.toByteArray()
+            quality -= 12
+        } while (bytes.size > MAX_JPEG_BYTES && quality >= 25)
         bitmap.recycle()
-        return out.toByteArray() to signature
+        return bytes to signature
     }
 
     private fun difference(a: IntArray, b: IntArray): Int {

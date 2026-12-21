@@ -179,6 +179,24 @@ object OverlayPrefs {
         prefs(context).edit().putString(KEY_AI_ENDPOINT, endpoint.trim()).apply()
     }
 
+    // ---- Bar chat dari mana saja & ngobrol terus ----
+    private const val KEY_EDGE_BUTTON = "edge_button_enabled"
+    private const val KEY_EDGE_Y = "edge_button_y"
+    private const val KEY_BARGE_IN = "barge_in_enabled"
+
+    fun isEdgeButtonEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_EDGE_BUTTON, true)
+    fun setEdgeButtonEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_EDGE_BUTTON, enabled).apply()
+    }
+    fun getEdgeY(context: Context, default: Int): Int = prefs(context).getInt(KEY_EDGE_Y, default)
+    fun setEdgeY(context: Context, y: Int) {
+        prefs(context).edit().putInt(KEY_EDGE_Y, y).apply()
+    }
+    fun isBargeInEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_BARGE_IN, true)
+    fun setBargeInEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_BARGE_IN, enabled).apply()
+    }
+
     /** Hapus sisa endpoint/API key versi lama: otak AI sekarang di Termux. */
     fun clearLegacyAiSecrets(context: Context) {
         prefs(context).edit().remove(KEY_AI_API_KEY).remove(KEY_AI_ENDPOINT).apply()

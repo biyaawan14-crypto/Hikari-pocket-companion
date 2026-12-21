@@ -30,6 +30,10 @@ class SpeechInputEngine(context: Context) {
     var onError: ((String) -> Unit)? = null
     var onState: ((State) -> Unit)? = null
 
+    /** Kode error SpeechRecognizer terakhir (dipakai mode ngobrol terus). */
+    var lastErrorCode: Int = 0
+        private set
+
     private var started = false
     /** cancel() sengaja memicu ERROR_CLIENT pada sebagian engine; jangan tampilkan sebagai gagal. */
     private var suppressNextError = false
@@ -58,6 +62,7 @@ class SpeechInputEngine(context: Context) {
                     suppressNextError = false
                     return
                 }
+                lastErrorCode = error
                 onError?.invoke(messageFor(error))
             }
 
@@ -69,6 +74,7 @@ class SpeechInputEngine(context: Context) {
                     ?.firstOrNull { it.isNotBlank() }
                     ?.trim()
                 if (text.isNullOrEmpty()) {
+                    lastErrorCode = SpeechRecognizer.ERROR_NO_MATCH
                     onError?.invoke("Hikari belum menang kata-katanya. Coba lagi ya~")
                 } else {
                     onText?.invoke(text)

@@ -87,14 +87,14 @@
                     android:text="Saran" />
 
                 <TextView
+                    android:id="@+id/btnOverlayShareScreen"
+                    style="@style/Ui.GeminiChip"
+                    android:text="Bagikan layar" />
+
+                <TextView
                     android:id="@+id/btnOverlayVoiceSettings"
                     style="@style/Ui.GeminiChip"
                     android:text="Pengaturan" />
-
-                <TextView
-                    android:id="@+id/btnOverlayChatClose"
-                    style="@style/Ui.GeminiChip"
-                    android:text="Tutup" />
             </LinearLayout>
         </HorizontalScrollView>
 
@@ -114,7 +114,72 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
+        <!-- Mode ngobrol terus (Live ala Gemini) -->
         <LinearLayout
+            android:id="@+id/overlayLiveRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="6dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_ui_wave" />
+
+            <TextView
+                android:id="@+id/overlayLiveLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:text="Live • Mendengarkan..."
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp" />
+
+            <ImageView
+                android:id="@+id/btnLiveScreen"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gemini_icon"
+                android:contentDescription="Bagikan layar"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_screen"
+                android:tint="#FFFFFFFF" />
+
+            <ImageView
+                android:id="@+id/btnLiveMute"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gemini_icon"
+                android:contentDescription="Jeda mikrofon"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_mic"
+                android:tint="#FFFFFFFF" />
+
+            <TextView
+                android:id="@+id/btnLiveEnd"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_live_end"
+                android:gravity="center"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="Akhiri"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/overlayInputRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -147,16 +212,6 @@
                 android:textSize="16sp" />
 
             <ImageView
-                android:id="@+id/btnOverlayLive"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/bg_gemini_icon"
-                android:contentDescription="Bagikan layar live"
-                android:padding="9dp"
-                android:src="@drawable/ic_ui_screen"
-                android:tint="#FFFFFFFF" />
-
-            <ImageView
                 android:id="@+id/btnOverlayMic"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
@@ -177,6 +232,16 @@
                 android:src="@drawable/ic_ui_send"
                 android:tint="#FF1E1F22"
                 android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/btnOverlayLive"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_chip"
+                android:contentDescription="Live: ngobrol terus"
+                android:padding="9dp"
+                android:src="@drawable/ic_ui_wave" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

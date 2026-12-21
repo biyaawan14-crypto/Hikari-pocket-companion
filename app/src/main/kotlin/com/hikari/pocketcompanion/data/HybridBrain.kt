@@ -246,6 +246,10 @@ class HybridBrain(
                 append("Jawab pertanyaan User tentang layarnya: ${sanitize(question, 400)}")
             }
         }
+        if (jpeg.size > 120_000) {
+            lastAiError = "Gambar layar terlalu besar (${jpeg.size / 1024} KB)"
+            return null
+        }
         val payload = org.json.JSONObject()
             .put("prompt", prompt)
             .put("image_b64", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))

@@ -11,11 +11,27 @@ android {
         applicationId = "com.hikari.pocketcompanion"
         minSdk = 31 // Android 12 - sesuai prioritas kompatibilitas
         targetSdk = 34
-        versionCode = 11
+        // Tiap build CI naik versi supaya bisa dipasang menimpa versi lama.
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(100)) ?: 11
         versionName = "0.8.1"
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    // Kunci debug TETAP: APK dari tiap build CI bertanda tangan sama, jadi update bisa
+    // dipasang menimpa yang lama (izin Termux & data tidak hilang). File kunci TIDAK ada
+    // di repo; CI menulisnya dari secret HIKARI_DEBUG_KEYSTORE. Tanpa file -> kunci debug biasa.
+    val fixedDebugKeystore = file("hikari-debug.keystore")
+    signingConfigs {
+        if (fixedDebugKeystore.exists()) {
+            create("fixedDebug") {
+                storeFile = fixedDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
         }
     }
 
@@ -30,6 +46,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            if (fixedDebugKeystore.exists()) signingConfig = signingConfigs.getByName("fixedDebug")
         }
     }
 

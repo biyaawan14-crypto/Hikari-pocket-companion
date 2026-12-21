@@ -1312,28 +1312,50 @@ class OverlayService : Service() {
         val mode = OverlayPrefs.getResponseMode(this)
         val contextSnapshot = history.toList()
 
-        // Live aktif: pertanyaan dijawab sambil melihat layar (bila aplikasi depan tidak sensitif).
-        val liveFrame = if (liveActive) LiveScreenHub.latestFrame(maxAgeMs = 60_000L) else null
-        if (liveFrame != null) {
+        // Layar sedang dibagikan: jawab HANYA dengan melihat layar. Jangan diam-diam pindah ke
+        // obrolan biasa (jawabannya jadi tidak nyambung dengan layar); bilang jujur kalau gagal.
+        if (LiveScreenHub.isOn) {
+            val screenProblem = when {
+                !TermuxAgentBridge.isReady(this) -> "AI Agent Termux belum siap"
+                LiveScreenHub.state == LiveScreenHub.State.BLOCKED -> "aplikasi ini dilindungi, jadi layarnya aku tutup"
+                LiveScreenHub.state == LiveScreenHub.State.PAUSED -> "bagikan layar lagi dijeda"
+                else -> null
+            }
+            if (screenProblem != null) {
+                finishChatReply(liveNotice("Maaf, aku nggak bisa lihat layarnya: $screenProblem.", screenProblem), speakReply)
+                return
+            }
             showBubble("Bentar, aku lihat layarnya dulu~", durationMs = 20_000)
             updateChatStatus("👀 Hikari melihat layar...")
+            if (conversationMode) setLiveLabel("Live + layar • melihat layar...")
             showTemporaryExpression("think", 4_000L)
             chatReplyJob = serviceScope.launch {
-                val vision = hybridBrain.askAboutScreen(contextSnapshot, stats, text, liveFrame, LiveScreenHub.currentLabel)
-                if (vision != null) {
-                    finishChatReply(vision, speakReply)
-                    return@launch
+                var visionError = "layarnya belum ketangkap"
+                // Dua kali coba: frame terbaru, lalu (bila gagal) frame segar berikutnya.
+                for (attempt in 0 until 2) {
+                    if (attempt == 1) {
+                        if (conversationMode) setLiveLabel("Live + layar • mencoba lagi...")
+                        delay(1_500L)
+                    }
+                    val frame = LiveScreenHub.latestFrame(maxAgeMs = 60_000L)
+                    if (frame == null) {
+                        delay(2_000L) // tunggu tangkapan layar berikutnya (tiap 3 dtk)
+                        continue
+                    }
+                    val vision = hybridBrain.askAboutScreen(contextSnapshot, stats, text, frame, LiveScreenHub.currentLabel)
+                    if (vision != null) {
+                        finishChatReply(vision, speakReply)
+                        return@launch
+                    }
+                    visionError = hybridBrain.lastAiError ?: "tanpa jawaban"
                 }
-                // Vision gagal: tetap pakai AI Agent (teks), baru otak lokal sebagai cadangan terakhir.
-                val visionError = hybridBrain.lastAiError ?: "tanpa jawaban"
-                updateChatStatus("⚠ Live gagal ($visionError), tanya AI biasa...")
-                val textReply = withTimeoutOrNull(AI_STREAM_TIMEOUT_MS) {
-                    hybridBrain.streamChat(contextSnapshot, stats) { }
-                }
-                val reply = textReply ?: hybridBrain.localReply(text, contextSnapshot, stats)
-                finishChatReply(reply.copy(result = "Live gagal: $visionError"), speakReply)
+                updateChatStatus("⚠ Live gagal ($visionError)")
                 debugCause = "Bagikan Layar Live"
                 debugResult = "vision gagal: $visionError"
+                finishChatReply(
+                    liveNotice("Maaf, aku gagal lihat layarnya barusan. Coba tanya lagi ya~", visionError),
+                    speakReply
+                )
             }
             return
         }
@@ -2208,6 +2230,23 @@ class OverlayService : Service() {
     }
 
     private fun saveStats() { OverlayPrefs.saveStats(this, stats) }
+
+    /** Balasan jujur saat Live layar tidak bisa dipakai; alasannya tampil di label Live / status. */
+    private fun liveNotice(message: String, reason: String): HybridBrain.Reply {
+        val shortReason = reason.lineSequence().firstOrNull().orEmpty().take(90)
+        if (conversationMode) {
+            serviceScope.launch {
+                delay(50L)
+                setLiveLabel("⚠ Live gagal: $shortReason")
+            }
+        } else {
+            updateChatStatus("⚠ Live gagal ($shortReason)")
+        }
+        return HybridBrain.Reply(
+            text = message, expression = "sad", cause = "Bagikan Layar Live",
+            result = "Live gagal: $shortReason", source = "Live"
+        )
+    }
 
     // ---------------- Jawaban bertahap ----------------
 

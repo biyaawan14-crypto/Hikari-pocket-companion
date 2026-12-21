@@ -305,7 +305,11 @@ def call(url, api_key, model, prompt, image):
         )
         with urllib.request.urlopen(request, timeout=35) as response:
             data = json.load(response)
-    return (data["choices"][0]["message"]["content"] or "").strip()
+    text = data["choices"][0]["message"].get("content") or ""
+    # Model "berpikir" (Qwen dkk) bisa menyertakan <think>...</think>: jangan ikut dibacakan.
+    text = re.sub(r"(?s)<think>.*?</think>", "", text)
+    text = re.sub(r"(?s)^.*</think>", "", text)
+    return text.strip()
 
 
 # Gambar contoh 96x96: lingkaran merah di latar putih.

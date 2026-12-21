@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
@@ -147,6 +148,13 @@ def remember_model(model):
         os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
         with open(CACHE_FILE, "w", encoding="utf-8") as fh:
             fh.write(model)
+    except OSError:
+        pass
+
+
+def forget_model():
+    try:
+        os.remove(CACHE_FILE)
     except OSError:
         pass
 
@@ -322,7 +330,13 @@ def short(path):
 
 def main():
     values, source = load_config()
-    options = candidates(values)
+    live_request = "--cek" not in sys.argv and "--tes" not in sys.argv
+    # Saat Live: kalau model yang berhasil sudah diingat, langsung pakai (tanpa ambil daftar model dulu).
+    remembered = cached_model() if live_request else ""
+    options = candidates(values, discover=not remembered)
+    if remembered and options:
+        provider, url, models, key, var = options[0]
+        options[0] = (provider, url, [remembered] + [m for m in models if m != remembered], key, var)
 
     if "--cek" in sys.argv:
         if not options:
@@ -376,26 +390,62 @@ def main():
         print("Key AI Agent tidak ditemukan (cek: python ~/ai-agent/hikari-vision.py --cek)", file=sys.stderr)
         return 3
 
-    last_error = "tidak ada model vision yang bisa dipakai"
-    for provider, url, models, key, _var in options:
-        for model in models:
-            try:
-                answer = call(url, key, model, prompt, image)
-                if answer:
-                    print(answer)
-                    remember_model(model)
-                    return 0
-                last_error = f"{provider}/{model}: jawaban kosong"
-            except urllib.error.HTTPError as e:
-                detail = e.read().decode("utf-8", "replace")[:200]
-                last_error = f"HTTP {e.code} {provider}/{model}: {detail}"
-                if e.code in (401, 403):
-                    break  # key ditolak provider ini: coba provider lain
-            except Exception as e:
-                last_error = f"{provider}: gagal terhubung ({e})"
-                break
+    answer, last_error, stale = try_options(options, prompt, image)
+    if answer is None and remembered and stale:
+        # Model yang diingat sudah tidak ada: lupakan, cari ulang dari daftar model akun.
+        forget_model()
+        answer, last_error, _ = try_options(candidates(values, discover=True), prompt, image)
+    if answer:
+        print(answer)
+        return 0
     print(last_error, file=sys.stderr)
     return 4
+
+
+def try_options(options, prompt, image):
+    """Coba tiap provider/model. Mengembalikan (jawaban|None, pesan_error, model_hilang)."""
+    last_error = "tidak ada model vision yang bisa dipakai"
+    stale = False
+    deadline = time.time() + 42  # Hikari menunggu maks 50 dtk
+    for provider, url, models, key, _var in options:
+        for index, model in enumerate(models):
+            for attempt in range(2):
+                if time.time() > deadline:
+                    return None, "waktu habis menunggu AI", stale
+                try:
+                    answer = call(url, key, model, prompt, image)
+                    if answer:
+                        remember_model(model)
+                        return answer, "", stale
+                    last_error = f"{provider}/{model}: jawaban kosong"
+                    break
+                except urllib.error.HTTPError as e:
+                    detail = e.read().decode("utf-8", "replace")[:200]
+                    last_error = f"HTTP {e.code} {provider}/{model}: {detail}"
+                    if e.code in (429, 500, 502, 503, 504) and attempt == 0:
+                        # Batas pemakaian / server sibuk: tunggu sebentar lalu ulangi sekali.
+                        wait = 4 if e.code == 429 else 2
+                        retry_after = e.headers.get("retry-after") if e.headers else None
+                        if retry_after and retry_after.replace(".", "").isdigit():
+                            wait = min(float(retry_after), 8)
+                        time.sleep(wait)
+                        continue
+                    if e.code in (404, 400) and index == 0:
+                        stale = True
+                    if e.code in (401, 403):
+                        return None, last_error, stale
+                    break
+                except Exception as e:
+                    last_error = f"{provider}: gagal terhubung ({e})"
+                    if attempt == 0:
+                        time.sleep(1.5)
+                        continue
+                    break
+            else:
+                continue
+            if last_error.startswith("HTTP 401") or last_error.startswith("HTTP 403"):
+                break
+    return None, last_error, stale
 
 
 if __name__ == "__main__":

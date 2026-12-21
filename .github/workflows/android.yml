@@ -31,13 +31,25 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Build debug APK
+        shell: bash
         run: |
           chmod +x gradlew || true
+          set -o pipefail
           if [ -f "./gradlew" ]; then
-            ./gradlew :app:assembleDebug --stacktrace
+            ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee build.log
           else
-            gradle :app:assembleDebug --stacktrace
+            gradle :app:assembleDebug --stacktrace 2>&1 | tee build.log
           fi
+
+      # Tampilkan error kompilasi sebagai anotasi (bisa dibaca tanpa membuka log penuh).
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: |
+          [ -f build.log ] || exit 0
+          grep -E '^e: |error:|ERROR:|AAPT|What went wrong' -A2 build.log \
+            | grep -v '^--$' | head -n 40 \
+            | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
 
       - name: Upload APK
         if: success()

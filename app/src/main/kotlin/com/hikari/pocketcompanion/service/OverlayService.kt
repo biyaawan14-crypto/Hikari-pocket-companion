@@ -1424,6 +1424,9 @@ class OverlayService : Service() {
 
             if (aiReply != null) {
                 finishChatReply(aiReply, speakReply)
+            } else if (hybridBrain.lastAiError == HybridBrain.EMPTY_WANTS_TOOLS) {
+                // Model ingin menjalankan perintah di HP: kerjakan lewat Mode Asisten.
+                runAssistantTask(text, speakReply)
             } else {
                 // AI lambat/gagal: pertahankan balasan lokal yang sudah tampil.
                 val error = hybridBrain.lastAiError

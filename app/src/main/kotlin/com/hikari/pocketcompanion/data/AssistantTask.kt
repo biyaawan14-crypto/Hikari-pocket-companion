@@ -33,7 +33,7 @@ object AssistantTask {
     private val DEVICE = Regex(
         "\\b(file|berkas|folder|direktori|penyimpanan|storage|memori|baterai|battery|download|" +
             "documents|dokumen|dcim|termux|perintah|command|script|skrip|pkg|paket|wifi|ip|" +
-            "sisa ruang|ram|cpu|proses|\\.txt|\\.pdf|\\.zip|\\.mp4|\\.jpg|\\.png|/storage)\\b",
+            "sisa ruang|ram|cpu|proses|batre|baterei|\\w*impanan|memory|\\.txt|\\.pdf|\\.zip|\\.mp4|\\.jpg|\\.png|/storage)\\b",
         RegexOption.IGNORE_CASE
     )
 

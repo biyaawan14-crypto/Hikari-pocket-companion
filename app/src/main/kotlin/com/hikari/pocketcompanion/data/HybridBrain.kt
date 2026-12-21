@@ -125,9 +125,11 @@ class HybridBrain(
 
         return try {
             val prompt = buildPrompt(history, stats)
-            val answer = bridge.ask(appContext, prompt).trim()
+            // AI Agent mencetak "🤖" di depan jawaban: buang. Jawaban kosong = model ingin
+            // menjalankan perintah (alat), padahal jalur chat tanpa alat -> pindah ke Mode Asisten.
+            val answer = bridge.ask(appContext, prompt).trim().removePrefix("🤖").trim()
             if (answer.isBlank()) {
-                lastAiError = "AI Agent Termux mengembalikan jawaban kosong"
+                lastAiError = EMPTY_WANTS_TOOLS
                 null
             } else {
                 lastAiError = null
@@ -334,6 +336,8 @@ class HybridBrain(
     }
 
     companion object {
+        /** Penanda: jalur chat menjawab kosong (biasanya model ingin menjalankan perintah). */
+        const val EMPTY_WANTS_TOOLS = "AI Agent Termux mengembalikan jawaban kosong"
         private const val MAX_HISTORY_MESSAGES = 12
         private const val MAX_MESSAGE_CHARS = 500
         private const val MAX_PROMPT_CHARS = 6000

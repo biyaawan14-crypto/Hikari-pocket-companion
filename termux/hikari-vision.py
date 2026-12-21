@@ -11,7 +11,8 @@ Opsional (env atau baris di ~/ai-agent/.env):
   HIKARI_VISION_MODEL     model vision yang dipakai
   HIKARI_VISION_URL       endpoint chat/completions OpenAI-compatible
 
-Uji di Termux:  python ~/ai-agent/hikari-vision.py --cek
+Uji di Termux:  python ~/ai-agent/hikari-vision.py --cek   (key terbaca?)
+                python ~/ai-agent/hikari-vision.py --tes   (kirim gambar contoh ke AI)
 """
 import glob
 import json
@@ -183,6 +184,10 @@ def call(url, api_key, model, prompt, image):
     return (data["choices"][0]["message"]["content"] or "").strip()
 
 
+# Gambar contoh 96x96: lingkaran merah di latar putih.
+TEST_IMAGE = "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"
+
+
 def short(path):
     return path.replace(HOME, "~") if path != "env" else "variabel lingkungan"
 
@@ -201,6 +206,26 @@ def main():
             print(f"siap: {provider} ({var} dari {short(source.get(var, '?'))})")
             print(f"      model: {', '.join(models)}")
         return 0
+
+    if "--tes" in sys.argv:
+        if not options:
+            print("key AI Agent TIDAK ditemukan (jalankan --cek)")
+            return 3
+        ok = False
+        for provider, url, models, key, _var in options:
+            for model in models:
+                try:
+                    answer = call(url, key, model, "Gambar ini isinya apa? Jawab singkat.", TEST_IMAGE)
+                    print(f"BERHASIL {provider}/{model}: {answer[:120]}")
+                    ok = True
+                    break
+                except urllib.error.HTTPError as e:
+                    print(f"GAGAL {provider}/{model}: HTTP {e.code} {e.read().decode('utf-8', 'replace')[:160]}")
+                except Exception as e:
+                    print(f"GAGAL {provider}/{model}: {e}")
+            if ok:
+                break
+        return 0 if ok else 4
 
     try:
         payload = json.load(sys.stdin)

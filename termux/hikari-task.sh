@@ -19,8 +19,14 @@ set -uo pipefail
 
 AGENT="$HOME/ai-agent/ai-agent-chat.sh"
 CONFIG="$HOME/.config/ai-agent/config"
+# Catatan diagnosa (tanpa key): ~/.cache/hikari-task.log, 200 baris terakhir.
+LOG="$HOME/.cache/hikari-task.log"
+mkdir -p "$HOME/.cache"
+log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >> "$LOG"; tail -n 200 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"; }
+log "mulai (pid $$, tty: $(tty -s 2>/dev/null && tty || echo tidak ada))"
 
 task="$(cat)"
+log "tugas diterima: ${#task} huruf"
 if [ -z "${task//[[:space:]]/}" ]; then
   echo "Tugas kosong" >&2
   exit 2
@@ -31,13 +37,17 @@ if [ ! -f "$AGENT" ]; then
 fi
 
 confirm="$(grep -E '^BASH_CONFIRM=' "$CONFIG" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"' \r")"
+log "BASH_CONFIRM=${confirm:-kosong}"
 if [ "$confirm" != "1" ]; then
+  log "berhenti: konfirmasi mati"
   echo "HIKARI_CONFIRM_OFF"
   exit 0
 fi
 
+log "menjalankan AI Agent..."
 out="$(timeout 110 bash "$AGENT" --no-menu "$task" </dev/null 2>&1)"
 code=$?
+log "AI Agent selesai: exit $code, ${#out} huruf keluaran"
 # Buang kode warna terminal bila ada.
 out="$(printf '%s' "$out" | sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g')"
 
@@ -48,4 +58,5 @@ printf '%s\n' "$out"
 if [ "$code" = 124 ]; then
   echo "(AI Agent berhenti: lebih dari 110 detik)"
 fi
+log "selesai, hasil dikirim ke Hikari"
 exit 0

@@ -128,7 +128,33 @@ def provider_from_key(key):
     return None
 
 
-VISION_HINT = re.compile(r"(?i)(vision|vl\b|-vl-|4o|gpt-4\.1|gpt-5|gemini|llama-4|claude|pixtral|qwen.*vl|glm-4\.?5?v|omni|multimodal)")
+VISION_HINT = re.compile(r"(?i)(vision|vl\b|-vl|4o|gpt-4\.1|gpt-5|gemini|llama-4|scout|maverick|claude|pixtral|"
+                         r"qwen.*vl|glm-4\.?5?v|omni|multimodal|gemma-3|llava|kimi.*vl|image)")
+NOT_CHAT = re.compile(r"(?i)(whisper|tts|guard|embed|audio|transcri|moderation|playai|orpheus|compound|safeguard)")
+CACHE_FILE = os.path.join(HOME, ".cache", "hikari-vision-model")
+
+
+def cached_model():
+    try:
+        with open(CACHE_FILE, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def remember_model(model):
+    try:
+        os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
+        with open(CACHE_FILE, "w", encoding="utf-8") as fh:
+            fh.write(model)
+    except OSError:
+        pass
+
+
+def rank_models(ids):
+    """Model yang kemungkinan bisa melihat gambar duluan; model non-chat dibuang."""
+    ids = [m for m in ids if not NOT_CHAT.search(m)]
+    return [m for m in ids if VISION_HINT.search(m)] + [m for m in ids if not VISION_HINT.search(m)]
 
 
 def active_provider(values):
@@ -167,6 +193,12 @@ def candidates(values, discover=True):
         if provider in PROVIDERS:
             url, models = PROVIDERS[provider]
             models = list(models)
+            if discover:
+                # Model berubah-ubah di provider: pakai daftar model akun ini bila bisa diambil.
+                live = rank_models(list_models(url, key))
+                if live:
+                    models = [m for m in live if m in models] + [m for m in live if m not in models]
+                    models = models[:8]
         elif provider == "deepseek":
             return  # DeepSeek belum bisa membaca gambar
         elif provider == "custom" or (provider == chosen and base_url):
@@ -178,13 +210,16 @@ def candidates(values, discover=True):
             models = []
             if discover:
                 ids = list_models(url, key)
-                models = [m for m in ids if VISION_HINT.search(m)][:6]
+                models = rank_models(ids)[:8]
             provider = provider or "custom"
         else:
             return
         if own_model and VISION_HINT.search(own_model):
             models = [own_model] + [m for m in models if m != own_model]
         url = values.get("HIKARI_VISION_URL") or url
+        remembered = cached_model()
+        if remembered in models:
+            models = [remembered] + [m for m in models if m != remembered]
         first = values.get("HIKARI_VISION_MODEL")
         if first:
             models = [first] + [m for m in models if m != first]
@@ -301,6 +336,7 @@ def main():
                 try:
                     answer = call(url, key, model, "Gambar ini isinya apa? Jawab singkat.", TEST_IMAGE)
                     print(f"BERHASIL {provider}/{model}: {answer[:120]}")
+                    remember_model(model)
                     ok = True
                     break
                 except urllib.error.HTTPError as e:
@@ -332,6 +368,7 @@ def main():
                 answer = call(url, key, model, prompt, image)
                 if answer:
                     print(answer)
+                    remember_model(model)
                     return 0
                 last_error = f"{provider}/{model}: jawaban kosong"
             except urllib.error.HTTPError as e:

@@ -2,45 +2,39 @@ package com.hikari.pocketcompanion.data
 
 import android.app.IntentService
 import android.content.Intent
+import android.util.Log
 
+/**
+ * Menerima callback hasil dari Termux RUN_COMMAND.
+ *
+ * Termux akan mengirim PendingIntent hasil dengan extras:
+ * - stdout, stderr, exitCode, err, errmsg (sesuai kontrak RUN_COMMAND).
+ * Bundle "result" juga didukung untuk kompatibilitas.
+ */
 class TermuxResultService : IntentService("HikariTermuxResult") {
+
+    companion object {
+        const val EXTRA_EXECUTION_ID = "execution_id"
+        private const val TAG = "HikariTermuxResult"
+    }
+
     override fun onHandleIntent(intent: Intent?) {
-        intent ?: return
+        if (intent == null) return
 
-        val id = intent.getIntExtra("execution_id", -1)
-        if (id < 0) return
-
-        val bundle = intent.getBundleExtra("result")
-        if (bundle == null) {
-            TermuxAgentBridge.complete(
-                id,
-                "Hikari tidak menerima bundle hasil dari Termux."
-            )
+        val id = intent.getIntExtra(EXTRA_EXECUTION_ID, -1)
+        if (id < 0) {
+            Log.w(TAG, "Callback Termux tanpa execution_id")
             return
         }
 
-        val stdout = bundle.getString("stdout").orEmpty()
-        val stderr = bundle.getString("stderr").orEmpty()
-        val error = bundle.getString("errmsg").orEmpty()
-        val err = bundle.getInt("err", android.app.Activity.RESULT_OK)
-        val exitCode = bundle.getInt("exitCode", -1)
-
-        val output = buildString {
-            if (stdout.isNotBlank()) append(stdout.trim())
-            if (stderr.isNotBlank()) {
-                if (isNotEmpty()) append("\n")
-                append(stderr.trim())
-            }
-            if (error.isNotBlank()) {
-                if (isNotEmpty()) append("\n")
-                append(error.trim())
-            }
-            if (err != android.app.Activity.RESULT_OK) append("\n[Termux error: ").append(err).append("]")
-            if (exitCode != 0) append("\n[Exit code: ").append(exitCode).append("]")
-        }.ifBlank {
-            "Termux selesai tanpa mengembalikan teks."
+        // Termux RUN_COMMAND menaruh hasil sebagai extras; beberapa implementasi
+        // juga menaruhnya di dalam Bundle "result".
+        val bundle = intent.getBundleExtra("result") ?: intent.extras
+        if (bundle == null) {
+            TermuxAgentBridge.completeError(id, "Hikari tidak menerima hasil dari Termux.")
+            return
         }
 
-        TermuxAgentBridge.complete(id, output)
+        TermuxAgentBridge.complete(id, bundle)
     }
 }

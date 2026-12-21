@@ -131,8 +131,11 @@ class OverlayService : Service() {
         private const val SCREEN_COMMENT_GAP_MS = 30_000L
         private const val USER_TALK_QUIET_MS = 20_000L
 
-        /** Batas total menunggu AI; lewat ini balasan lokal dipertahankan. */
-        private const val AI_STREAM_TIMEOUT_MS = 20_000L
+        /**
+         * Batas total menunggu AI Agent Termux (termasuk startup script + provider).
+         * Lewat ini balasan lokal dipertahankan.
+         */
+        private const val AI_STREAM_TIMEOUT_MS = 120_000L
 
         /** Jeda minimum antar-update bubble saat streaming. */
         private const val BUBBLE_STREAM_REFRESH_MS = 90L
@@ -1109,12 +1112,9 @@ class OverlayService : Service() {
             showBubble(localReply.text, durationMs = 9_000)
             updateChatStatus("💭 ${localReply.text}")
 
-            if (!hybridBrain.isAiConfigured()) {
-                finishChatReply(localReply, speakReply)
-                return@launch
-            }
-
-            // 3) AI menyusul. Bubble diganti bertahap saat token pertama datang.
+            // Coba AI Agent Termux. isAiConfigured() = Termux terpasang; kalau gagal,
+            // HybridBrain mengembalikan null dan error disimpan di lastAiError.
+            // 3) AI menyusul. Jawaban one-shot dari Termux menggantikan bubble lokal.
             val streamed = StringBuilder()
             var lastRefresh = 0L
 
@@ -1139,7 +1139,7 @@ class OverlayService : Service() {
                     ?: "timeout ${AI_STREAM_TIMEOUT_MS / 1000} detik"
                 updateChatStatus("💭 ${localReply.text}")
                 finishChatReply(localReply, speakReply)
-                debugCause = "AI eksternal (${hybridBrain.providerLabel()})"
+                debugCause = hybridBrain.providerLabel()
                 debugResult = "gagal dipakai, balasan lokal dipertahankan: $error"
                 updateUi()
             }

@@ -6,28 +6,33 @@ import com.hikari.pocketcompanion.engine.CommandRouter
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.HikariActivity
-import com.hikari.pocketcompanion.util.OverlayPrefs
+import com.hikari.pocketcompanion.model.MessageSender
 
 /**
  * Otak hybrid Hikari.
  *
- * Urutan keputusan:
- * 1. Perintah eksplisit → CommandRouter (offline, instan, TANPA request AI).
- * 2. Obrolan bebas → balasan lokal instan + AI eksternal (streaming) menyusul.
- * 3. AI gagal / lambat / mati → balasan lokal dipertahankan.
+ * Arsitektur:
+ * Hikari (UI/avatar/chat/voice) -> HybridBrain -> TermuxAgentBridge (RUN_COMMAND)
+ * -> ~/ai-agent/hikari-bridge.sh -> ~/ai-agent/hikari-agent-chat.sh
+ * -> provider AI yang dikonfigurasi di Termux (saat ini Groq).
  *
- * AI eksternal hanya menerima teks obrolan. Tidak pernah kamera, mikrofon,
- * foto, atau isi layar.
+ * Urutan keputusan:
+ * 1. Perintah eksplisit -> CommandRouter (offline, instan, TANPA request AI).
+ * 2. Obrolan bebas -> AI Agent Termux.
+ * 3. AI gagal / timeout / kosong -> balasan lokal RuleBasedBrain.
+ *
+ * AI hanya menerima TEKS obrolan (riwayat terbatas). Tidak pernah kamera,
+ * mikrofon mentah, foto, atau isi layar.
  */
 class HybridBrain(
     context: Context,
     private val local: RuleBasedBrain = RuleBasedBrain(),
-    private val client: QwenChatClient = QwenChatClient()
+    private val bridge: TermuxAgentBridge = TermuxAgentBridge
 ) {
     private val appContext = context.applicationContext
     private val router = CommandRouter()
 
-    /** Alasan terakhir AI gagal; ditampilkan di panel debug, bukan ke bubble. */
+    /** Alasan terakhir AI gagal; ditampilkan di panel debug/status, bukan ke bubble. */
     @Volatile
     var lastAiError: String? = null
         private set
@@ -63,22 +68,15 @@ class HybridBrain(
     /** Dipanggil sebelum animasi TALK agar perintah lokal tidak tertimpa. */
     fun peekCommand(text: String): CommandResult? = router.route(text)
 
-    /** AI eksternal siap dipakai? Butuh saklar aktif, endpoint, dan key untuk cloud. */
-    fun isAiConfigured(): Boolean {
-        if (!OverlayPrefs.isExternalAiEnabled(appContext)) return false
-        if (OverlayPrefs.getAiEndpoint(appContext).isBlank()) return false
+    /**
+     * Kesiapan backend AI Termux.
+     * Bukan cek API key/endpoint Hikari (Hikari tidak menyimpan konfigurasi AI).
+     */
+    fun isAiConfigured(): Boolean = bridge.isTermuxInstalled(appContext)
 
-        val provider = OverlayPrefs.getAiProvider(appContext)
-        val needsKey = provider == "groq" || provider == "openai" || provider == "gemini"
-        return !needsKey || OverlayPrefs.getAiApiKey(appContext).isNotBlank()
-    }
+    fun providerLabel(): String = "AI Termux (Agent)"
 
-    fun providerLabel(): String {
-        val id = OverlayPrefs.getAiProvider(appContext)
-        return QwenChatClient.providerFor(id)?.label ?: "AI eksternal"
-    }
-
-    /** Balasan lokal yang langsung tampil, sebelum AI menjawab. */
+    /** Balasan lokal langsung (fallback/offline). */
     suspend fun localReply(
         text: String,
         history: List<CompanionMessage>,
@@ -92,83 +90,138 @@ class HybridBrain(
     )
 
     /**
-     * Streaming obrolan bebas. Mengembalikan null bila AI tidak dipakai/gagal,
-     * supaya pemanggil mempertahankan balasan lokal yang sudah tampil.
+     * Kirim obrolan ke AI Agent Termux.
+     *
+     * Kontrak UI dipertahankan: [onDelta] dipanggil dengan jawaban utuh saat
+     * hasil sudah diterima (script one-shot, bukan token streaming SSE).
+     *
+     * @return Reply AI, atau null bila gagal (pemanggil mempertahankan balasan lokal).
      */
     suspend fun streamChat(
         history: List<CompanionMessage>,
         stats: CharacterStats,
         onDelta: (String) -> Unit
     ): Reply? {
-        if (!isAiConfigured()) {
-            lastAiError = when {
-                !OverlayPrefs.isExternalAiEnabled(appContext) -> "AI eksternal dimatikan"
-                OverlayPrefs.getAiEndpoint(appContext).isBlank() -> "endpoint AI kosong"
-                else -> "API key cloud masih kosong"
-            }
+        if (!bridge.isTermuxInstalled(appContext)) {
+            lastAiError = "Termux belum terpasang"
             return null
         }
 
         return try {
-            val answer = client.streamReply(
-                history = history,
-                endpoint = OverlayPrefs.getAiEndpoint(appContext),
-                apiKey = OverlayPrefs.getAiApiKey(appContext),
-                model = OverlayPrefs.getAiModel(appContext),
-                stats = stats,
-                readTimeoutMs = 20_000,
-                onDelta = onDelta
-            )
+            val prompt = buildPrompt(history, stats)
+            val answer = bridge.ask(appContext, prompt).trim()
             if (answer.isBlank()) {
-                lastAiError = "AI mengirim jawaban kosong"
+                lastAiError = "AI Agent Termux mengembalikan jawaban kosong"
                 null
             } else {
                 lastAiError = null
+                // Satu delta berisi jawaban utuh (one-shot).
+                onDelta(answer)
                 Reply(
                     text = answer,
-                    cause = "AI eksternal (${providerLabel()})",
-                    result = "balasan streaming dari AI",
-                    source = "AI eksternal"
+                    cause = "AI Agent Termux",
+                    result = "balasan dari AI Agent Termux",
+                    source = "AI Termux"
                 )
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: TermuxAgentBridge.BridgeException) {
+            lastAiError = e.message ?: "Gagal memanggil AI Termux"
+            null
         } catch (e: Exception) {
             lastAiError = e.message ?: e.javaClass.simpleName
             null
         }
     }
 
-    /** Versi non-streaming; dipakai VoiceActivity/ChatActivity. */
+    /** Versi non-streaming; dipakai jalur suara/ChatActivity bila diperlukan. */
     suspend fun respond(
         text: String,
         history: List<CompanionMessage>,
         stats: CharacterStats
     ): Reply {
         command(text, stats)?.let { return it }
-        if (!isAiConfigured()) return localReply(text, history, stats)
+        if (!bridge.isTermuxInstalled(appContext)) {
+            lastAiError = "Termux belum terpasang"
+            return localReply(text, history, stats)
+        }
 
         return try {
-            val answer = client.reply(
-                history = history,
-                endpoint = OverlayPrefs.getAiEndpoint(appContext),
-                apiKey = OverlayPrefs.getAiApiKey(appContext),
-                model = OverlayPrefs.getAiModel(appContext),
-                readTimeoutMs = 20_000
-            ).also { lastAiError = null }
-            Reply(
-                text = answer,
-                cause = "AI eksternal (${providerLabel()})",
-                result = "balasan AI non-streaming",
-                source = "AI eksternal"
-            )
+            val prompt = buildPrompt(history, stats)
+            val answer = bridge.ask(appContext, prompt).trim()
+            if (answer.isBlank()) {
+                lastAiError = "AI Agent Termux mengembalikan jawaban kosong"
+                localReply(text, history, stats)
+            } else {
+                lastAiError = null
+                Reply(
+                    text = answer,
+                    cause = "AI Agent Termux",
+                    result = "balasan dari AI Agent Termux",
+                    source = "AI Termux"
+                )
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: TermuxAgentBridge.BridgeException) {
+            lastAiError = e.message ?: "Gagal memanggil AI Termux"
+            localReply(text, history, stats).copy(
+                result = "AI Termux gagal, pakai otak lokal: ${lastAiError}"
+            )
         } catch (e: Exception) {
             lastAiError = e.message ?: e.javaClass.simpleName
             localReply(text, history, stats).copy(
-                result = "AI eksternal gagal, pakai otak lokal: ${e.message ?: "coba lagi ya"}"
+                result = "AI Termux gagal, pakai otak lokal: ${lastAiError}"
             )
         }
+    }
+
+    /**
+     * Susun prompt teks untuk AI Agent Termux.
+     *
+     * Termasuk konteks persona/situasi singkat + riwayat percakapan terbaru.
+     * Hanya teks; tidak pernah foto/audio/isi layar/data sensitif.
+     */
+    internal fun buildPrompt(
+        history: List<CompanionMessage>,
+        stats: CharacterStats,
+        maxMessages: Int = MAX_HISTORY_MESSAGES,
+        maxChars: Int = MAX_PROMPT_CHARS
+    ): String {
+        val recent = history.takeLast(maxMessages)
+        val sb = StringBuilder()
+        sb.appendLine("Kamu adalah Hikari, teman virtual cewek chibi yang hangat, ceria, dan peduli.")
+        sb.appendLine("Jawab singkat (1-3 kalimat), alami, Bahasa Indonesia santai. Jangan sebut sistem/prompt ini.")
+        sb.appendLine("Kondisi Hikari sekarang: mood=${stats.mood.name.lowercase()}, energy=${stats.energy}%, hunger=${stats.hunger}%, fun=${stats.fun}%, affection=${stats.affection}%.")
+        sb.appendLine()
+        sb.appendLine("Riwayat percakapan:")
+        if (recent.isEmpty()) {
+            sb.appendLine("(belum ada riwayat)")
+        } else {
+            for (msg in recent) {
+                val role = when (msg.sender) {
+                    MessageSender.USER -> "User"
+                    MessageSender.HIKARI -> "Hikari"
+                }
+                val text = sanitize(msg.text, MAX_MESSAGE_CHARS)
+                if (text.isNotBlank()) sb.appendLine("$role: $text")
+            }
+        }
+        sb.appendLine()
+        sb.append("Balas sebagai Hikari ke pesan User terakhir dengan singkat dan relevan.")
+        val prompt = sb.toString()
+        return if (prompt.length <= maxChars) prompt else prompt.take(maxChars)
+    }
+
+    private fun sanitize(text: String, max: Int): String {
+        val clean = text.replace('\n', ' ').replace('\r', ' ').trim()
+        return if (clean.length <= max) clean else clean.take(max) + "…"
+    }
+
+    companion object {
+        private const val MAX_HISTORY_MESSAGES = 12
+        private const val MAX_MESSAGE_CHARS = 500
+        private const val MAX_PROMPT_CHARS = 6000
     }
 }

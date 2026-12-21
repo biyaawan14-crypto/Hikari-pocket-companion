@@ -13,16 +13,23 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.hikari.pocketcompanion.R
-import com.hikari.pocketcompanion.data.QwenChatClient
+import com.hikari.pocketcompanion.data.HybridBrain
+import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
 import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.util.OverlayPrefs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/**
+ * Chat teks sederhana.
+ * Otak AI: Termux AI Agent lewat HybridBrain (bukan API key/endpoint Hikari).
+ */
 class ChatActivity : AppCompatActivity() {
 
     private val history = mutableListOf<CompanionMessage>()
-    private val qwen = QwenChatClient()
+    private val hybridBrain by lazy { HybridBrain(this) }
+    private var replyJob: Job? = null
 
     private lateinit var messagesContainer: LinearLayout
     private lateinit var chatScroll: ScrollView
@@ -40,7 +47,7 @@ class ChatActivity : AppCompatActivity() {
         sendButton = findViewById(R.id.sendButton)
         connectionStatus = findViewById(R.id.connectionStatus)
 
-        addMessage("Hai! Aku Hikari. Yuk ngobrol denganku! ✨", MessageSender.HIKARI)
+        addMessage("Hai! Aku Hikari. Yuk ngobrol denganku! :)", MessageSender.HIKARI)
 
         sendButton.setOnClickListener { sendMessage() }
 
@@ -64,20 +71,22 @@ class ChatActivity : AppCompatActivity() {
         sendButton.isEnabled = false
         connectionStatus.text = "Hikari sedang berpikir..."
 
-        lifecycleScope.launch {
+        replyJob?.cancel()
+        replyJob = lifecycleScope.launch {
             try {
-                val answer = qwen.reply(
-                    history,
-                    OverlayPrefs.getAiEndpoint(this@ChatActivity),
-                    OverlayPrefs.getAiApiKey(this@ChatActivity),
-                    OverlayPrefs.getAiModel(this@ChatActivity)
-                )
-                history.add(CompanionMessage(answer, MessageSender.HIKARI))
-                addMessage(answer, MessageSender.HIKARI)
-                connectionStatus.text = "Terhubung ke ${OverlayPrefs.getAiProvider(this@ChatActivity)} ✨"
+                val stats = OverlayPrefs.getStats(this@ChatActivity)
+                val response = hybridBrain.respond(message, history.toList(), stats)
+                history.add(CompanionMessage(response.text, MessageSender.HIKARI))
+                addMessage(response.text, MessageSender.HIKARI)
+                connectionStatus.text = when {
+                    response.source == "AI Termux" -> "Terhubung ke AI Agent Termux"
+                    hybridBrain.lastAiError != null -> "Mode lokal (${hybridBrain.lastAiError})"
+                    else -> "Mode lokal"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                val errorMessage =
-                    "Belum bisa terhubung ke AI. Cek provider, endpoint, model, dan API key di ⚙."
+                val errorMessage = "Maaf, Hikari lagi bingung sebentar. Coba lagi ya."
                 addMessage(errorMessage, MessageSender.HIKARI)
                 connectionStatus.text = "AI belum terhubung"
             } finally {
@@ -113,5 +122,10 @@ class ChatActivity : AppCompatActivity() {
 
         messagesContainer.addView(bubble, params)
         chatScroll.post { chatScroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    override fun onDestroy() {
+        replyJob?.cancel()
+        super.onDestroy()
     }
 }

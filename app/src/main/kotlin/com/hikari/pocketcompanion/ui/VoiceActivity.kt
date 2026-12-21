@@ -5,23 +5,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Looper
-import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.SeekBar
-import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.HybridBrain
-import com.hikari.pocketcompanion.data.QwenChatClient
+import com.hikari.pocketcompanion.data.TermuxAgentBridge
 import com.hikari.pocketcompanion.engine.EmotionEngine
 import com.hikari.pocketcompanion.engine.SpeechInputEngine
 import com.hikari.pocketcompanion.engine.VoiceEngine
@@ -31,6 +25,7 @@ import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.service.OverlayService
 import com.hikari.pocketcompanion.util.OverlayPrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,6 +35,9 @@ import kotlinx.coroutines.withContext
  * Privasi: RECORD_AUDIO diminta saat tombol mulai ditekan, dan sesi dengar
  * dihentikan otomatis setelah satu kalimat selesai. Tidak ada audio yang
  * disimpan aplikasi; pengenalan memakai layanan sistem (diutamakan offline).
+ *
+ * Otak AI: Termux AI Agent (RUN_COMMAND -> hikari-bridge.sh). Tidak ada API key
+ * di Hikari; konfigurasi AI ada di Termux.
  */
 class VoiceActivity : AppCompatActivity() {
 
@@ -51,12 +49,8 @@ class VoiceActivity : AppCompatActivity() {
     private lateinit var voiceSwitch: Switch
     private lateinit var labelVolume: TextView
     private lateinit var labelSpeed: TextView
-    private lateinit var aiSwitch: Switch
-    private lateinit var aiProvider: Spinner
-    private lateinit var aiModel: EditText
-    private lateinit var aiEndpoint: EditText
-    private lateinit var aiApiKey: EditText
     private lateinit var aiStatus: TextView
+    private lateinit var btnTestAi: Button
 
     private val hybridBrain by lazy { HybridBrain(this) }
     private val history = mutableListOf<CompanionMessage>()
@@ -68,6 +62,7 @@ class VoiceActivity : AppCompatActivity() {
     private var isSpeaking = false
     private var pendingStartAfterPermission = false
     private var firstMessage = true
+    private var replyJob: Job? = null
 
     private val micLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -96,6 +91,8 @@ class VoiceActivity : AppCompatActivity() {
         voiceSwitch = findViewById(R.id.switchVoiceEnabled)
         labelVolume = findViewById(R.id.labelVolume)
         labelSpeed = findViewById(R.id.labelSpeed)
+        aiStatus = findViewById(R.id.aiStatus)
+        btnTestAi = findViewById(R.id.btnTestAiConnection)
 
         stats = OverlayPrefs.getStats(this)
         voice = VoiceEngine(this)
@@ -152,7 +149,7 @@ class VoiceActivity : AppCompatActivity() {
         }
 
         setupSettings()
-        setupAiSettings()
+        setupAiStatus()
         renderState()
     }
 
@@ -203,189 +200,48 @@ class VoiceActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * AI eksternal hanya aktif setelah pengguna menyetujui dialog ini.
-     * Yang dikirim hanya teks obrolan — bukan audio, foto, atau isi layar.
-     */
-    private fun setupAiSettings() {
-        aiSwitch = findViewById(R.id.switchExternalAi)
-        aiProvider = findViewById(R.id.spinnerAiProvider)
-        aiModel = findViewById(R.id.editAiModel)
-        aiEndpoint = findViewById(R.id.editAiEndpoint)
-        aiApiKey = findViewById(R.id.editAiApiKey)
-        aiStatus = findViewById(R.id.aiStatus)
-
-        val providers = QwenChatClient.PROVIDERS
-        aiProvider.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            providers.map { it.label }
-        ).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        }
-        val currentId = OverlayPrefs.getAiProvider(this)
-        aiProvider.setSelection(
-            providers.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-        )
-        aiProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: AdapterView<*>?,
-                view: View?,
-                position: Int,
-                id: Long
-            ) {
-                renderAiStatus()
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-
-        aiModel.setText(OverlayPrefs.getAiModel(this))
-        aiEndpoint.setText(OverlayPrefs.getAiEndpoint(this))
-        aiApiKey.setText(OverlayPrefs.getAiApiKey(this))
-        aiSwitch.isChecked = OverlayPrefs.isExternalAiEnabled(this)
+    private fun setupAiStatus() {
         renderAiStatus()
-
-        findViewById<Button>(R.id.btnApplyAiProvider).setOnClickListener {
-            val provider = providers[aiProvider.selectedItemPosition]
-            OverlayPrefs.setAiProvider(this, provider.id)
-            aiEndpoint.setText(provider.endpoint)
-            aiModel.setText(provider.model)
-            OverlayPrefs.setAiEndpoint(this, provider.endpoint)
-            OverlayPrefs.setAiModel(this, provider.model)
-
-            // Provider cloud mengirim teks keluar perangkat: matikan dulu,
-            // pengguna harus mengaktifkan sakelar lagi untuk memberi izin.
-            if (provider.id != "local") {
-                aiSwitch.isChecked = false
-            }
-            renderAiStatus()
-        }
-
-        aiSwitch.setOnCheckedChangeListener { _, checked ->
-            if (!checked) {
-                OverlayPrefs.setExternalAiEnabled(this, false)
-                renderAiStatus()
-                return@setOnCheckedChangeListener
-            }
-            AlertDialog.Builder(this)
-                .setTitle("Aktifkan AI eksternal?")
-                .setMessage(
-                    "Hikari akan mengirim teks obrolan bebas ke provider yang kamu pilih. " +
-                        "Perintah seperti makan/minum/tidur tetap diproses di perangkat. " +
-                        "Audio, foto, dan layar TIDAK pernah dikirim."
-                )
-                .setPositiveButton("Ya, aktifkan") { _, _ ->
-                    saveAiSettings(silent = true)
-                    OverlayPrefs.setExternalAiEnabled(this, true)
-                    renderAiStatus()
-                }
-                .setNegativeButton("Batal") { _, _ ->
-                    aiSwitch.isChecked = false
-                }
-                .setOnCancelListener { aiSwitch.isChecked = false }
-                .show()
-        }
-
-        findViewById<Button>(R.id.btnSaveAiSettings).setOnClickListener {
-            saveAiSettings(silent = false)
-        }
-
-        findViewById<Button>(R.id.btnTestAiConnection).setOnClickListener {
-            testAiConnection()
-        }
-    }
-
-    /**
-     * Kirim satu pesan pendek ke provider yang sedang diisi, lalu tampilkan
-     * hasil aslinya. Berguna supaya kegagalan AI tidak tersembunyi di balik
-     * balasan lokal.
-     */
-    private fun testAiConnection() {
-        val endpoint = aiEndpoint.text.toString().trim()
-        val key = aiApiKey.text.toString().trim()
-        val model = aiModel.text.toString().trim()
-
-        if (endpoint.isBlank()) {
-            aiStatus.text = "Endpoint masih kosong. Pilih provider lalu tekan ⚡."
-            return
-        }
-        if (!OverlayPrefs.isExternalAiEnabled(this)) {
-            aiStatus.text = "Sakelar AI eksternal masih MATI. Nyalakan dulu untuk menguji."
-            return
-        }
-        val providerId = QwenChatClient.PROVIDERS
-            .getOrNull(aiProvider.selectedItemPosition)?.id
-        if ((providerId == "groq" || providerId == "openai" || providerId == "gemini") &&
-            key.isBlank()
-        ) {
-            aiStatus.text = "API key masih kosong untuk provider cloud ini."
-            return
-        }
-
-        aiStatus.text = "Menguji koneksi ke AI…"
-        lifecycleScope.launch(Dispatchers.IO) {
-            val result = runCatching {
-                QwenChatClient().reply(
-                    history = listOf(
-                        CompanionMessage(
-                            "Halo! Balas satu kalimat singkat saja.",
-                            MessageSender.USER
-                        )
-                    ),
-                    endpoint = endpoint,
-                    apiKey = key,
-                    model = model,
-                    readTimeoutMs = 25_000
-                )
-            }
-            withContext(Dispatchers.Main) {
-                result.onSuccess { answer ->
-                    aiStatus.text = "✅ AI merespons: ${answer.take(160)}"
-                }.onFailure { error ->
-                    aiStatus.text = "❌ Gagal: ${error.message?.take(220) ?: error.javaClass.simpleName}"
-                }
-            }
-        }
-    }
-
-    private fun saveAiSettings(silent: Boolean) {
-        val providers = QwenChatClient.PROVIDERS
-        val provider = providers.getOrNull(aiProvider.selectedItemPosition) ?: providers.first()
-        val endpoint = aiEndpoint.text.toString().trim()
-        val key = aiApiKey.text.toString().trim()
-        val model = aiModel.text.toString().trim()
-
-        OverlayPrefs.setAiProvider(this, provider.id)
-        OverlayPrefs.setAiEndpoint(this, endpoint)
-        OverlayPrefs.setAiApiKey(this, key)
-        OverlayPrefs.setAiModel(this, model)
-        if (!silent) renderAiStatus()
+        btnTestAi.setOnClickListener { testAiConnection() }
     }
 
     private fun renderAiStatus() {
-        val providers = QwenChatClient.PROVIDERS
-        val provider = providers.getOrNull(aiProvider.selectedItemPosition) ?: providers.first()
-        val model = aiModel.text?.toString()?.trim().orEmpty()
-        val modelLabel = if (model.isBlank()) "default server" else model
+        val installed = TermuxAgentBridge.isTermuxInstalled(this)
+        aiStatus.text = if (installed) {
+            "Termux terdeteksi. Obrolan bebas akan dikirim ke AI Agent Termux " +
+                "(~/ai-agent/hikari-bridge.sh). Perintah lokal tetap diproses offline."
+        } else {
+            "Termux belum terdeteksi. Instal Termux, aktifkan izin RUN_COMMAND, " +
+                "dan pastikan script ~/ai-agent/hikari-bridge.sh ada."
+        }
+    }
 
-        aiStatus.text = when {
-            !OverlayPrefs.isExternalAiEnabled(this) ->
-                if (provider.id == "local") {
-                    "AI eksternal: MATI. Hikari memakai otak lokal + perintah offline."
-                } else {
-                    "AI eksternal: MATI (${provider.label}). Aktifkan sakelar di atas " +
-                        "untuk mengirim obrolan ke provider cloud."
+    /**
+     * Uji koneksi ke AI Agent Termux dengan prompt singkat.
+     * Tidak mengirim API key apa pun; konfigurasi ada di Termux.
+     */
+    private fun testAiConnection() {
+        if (!TermuxAgentBridge.isTermuxInstalled(this)) {
+            aiStatus.text = "Termux belum terpasang."
+            return
+        }
+        aiStatus.text = "Menguji koneksi ke AI Agent Termux..."
+        btnTestAi.isEnabled = false
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    TermuxAgentBridge.ask(
+                        this@VoiceActivity,
+                        "Balas satu kalimat singkat: Halo dari Hikari."
+                    )
                 }
-            OverlayPrefs.getAiEndpoint(this).isBlank() ->
-                "AI eksternal: AKTIF, tapi endpoint masih kosong. Pilih provider lalu isi endpoint."
-            provider.id in listOf("groq", "openai", "gemini") &&
-                aiApiKey.text.toString().trim().isBlank() ->
-                "AI eksternal: AKTIF • ${provider.label}, tapi API key masih kosong. " +
-                    "Tempel API key dari dashboard provider."
-            else ->
-                "AI eksternal: AKTIF • ${provider.label} • $modelLabel\n" +
-                    "Obrolan dikirim sebagai teks; perintah tetap offline."
+            }
+            btnTestAi.isEnabled = true
+            result.onSuccess { answer ->
+                aiStatus.text = "OK. AI Termux merespons: ${answer.take(180)}"
+            }.onFailure { error ->
+                aiStatus.text = "Gagal: ${error.message ?: error.javaClass.simpleName}"
+            }
         }
     }
 
@@ -410,7 +266,8 @@ class VoiceActivity : AppCompatActivity() {
         // User bicara: Hikari berhenti dari aktivitas mandiri dan benar-benar mendengar.
         notifyOverlay(text, "talk", speaking = false)
 
-        lifecycleScope.launch {
+        replyJob?.cancel()
+        replyJob = lifecycleScope.launch {
             val response = hybridBrain.respond(text, history.toList(), stats)
             history.add(CompanionMessage(response.text, MessageSender.HIKARI))
             appendTranscript("Hikari", response.text)
@@ -499,12 +356,12 @@ class VoiceActivity : AppCompatActivity() {
     private fun renderState() {
         stateText.text = when {
             listenState == SpeechInputEngine.State.LISTENING ->
-                "🎤 MENDENGARKAN — bicara sekarang (${OverlayPrefs.getVoiceRate(this)}x suara Hikari)"
+                "MENDENGARKAN - bicara sekarang (${OverlayPrefs.getVoiceRate(this)}x suara Hikari)"
 
-            listenState == SpeechInputEngine.State.PROCESSING -> "⏳ Memahami ucapan..."
-            isSpeaking -> "🔊 Hikari berbicara..."
-            !speech.isAvailable() -> "⚠️ Pengenalan suara tidak tersedia"
-            else -> "🎙️ Siap mendengarkan"
+            listenState == SpeechInputEngine.State.PROCESSING -> "Memahami ucapan..."
+            isSpeaking -> "Hikari berbicara..."
+            !speech.isAvailable() -> "Pengenalan suara tidak tersedia"
+            else -> "Siap mendengarkan"
         }
         btnStart.isEnabled = listenState == SpeechInputEngine.State.IDLE &&
             !isSpeaking && speech.isAvailable()
@@ -518,6 +375,7 @@ class VoiceActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        replyJob?.cancel()
         speech.destroy()
         voice.shutdown()
         super.onDestroy()

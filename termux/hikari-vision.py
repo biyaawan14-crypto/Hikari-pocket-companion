@@ -163,6 +163,9 @@ def active_provider(values):
             or values.get("PROVIDER") or "").lower()
 
 
+MODEL_LIST_INFO = {}
+
+
 def list_models(url, api_key):
     """Ambil daftar model dari endpoint /models (OpenAI-compatible); kosong bila gagal."""
     base = url.rstrip("/")
@@ -170,9 +173,14 @@ def list_models(url, api_key):
         base = base[: -len("/chat/completions")]
     try:
         data = call_curl(base + "/models", api_key, None)
-        return [str(m.get("id")) for m in data.get("data", []) if m.get("id")]
-    except Exception:
-        return []
+        ids = [str(m.get("id")) for m in data.get("data", []) if m.get("id")]
+        MODEL_LIST_INFO[base] = f"{len(ids)} model di akun"
+        return ids
+    except urllib.error.HTTPError as e:
+        MODEL_LIST_INFO[base] = f"daftar model gagal: HTTP {e.code}"
+    except Exception as e:
+        MODEL_LIST_INFO[base] = f"daftar model gagal: {e}"
+    return []
 
 
 def candidates(values, discover=True):
@@ -319,6 +327,9 @@ def main():
             print("provider aktif AI Agent:", active_provider(values) or "(tidak terbaca)")
             print("nama key di konfigurasi:", ", ".join(k for k in values if k.endswith("_API_KEY")) or "-")
             return 3
+        print("versi script: 2026-12-21c")
+        for base, info in MODEL_LIST_INFO.items():
+            print(f"{base}: {info}")
         host = re.sub(r"^https?://([^/]+).*$", r"\1", values.get("AI_BASE_URL", "")) or "-"
         print(f"provider aktif AI Agent: {active_provider(values) or '(tidak terbaca)'} (alamat custom: {host})")
         for provider, url, models, _key, var in options:

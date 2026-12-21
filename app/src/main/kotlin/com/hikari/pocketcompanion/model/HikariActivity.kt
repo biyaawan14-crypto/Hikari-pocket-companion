@@ -31,5 +31,5 @@ enum class HikariActivity(val label: String, val durationMs: Long) {
     GREET("menyapa", 3_500L),
 
     // Ikut nonton saat User membuka TikTok/YouTube (balik badan, jongkok menghadap layar).
-    WATCH("nonton", 10L * 60 * 1000)
+    WATCH("nonton", 60L * 60 * 1000)
 }

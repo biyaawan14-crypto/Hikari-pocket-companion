@@ -79,7 +79,7 @@
                 <TextView
                     android:id="@+id/btnOverlayHistory"
                     style="@style/Ui.GeminiChip"
-                    android:text="Riwayat" />
+                    android:text="Riwayat lengkap" />
 
                 <TextView
                     android:id="@+id/btnOverlaySuggestions"
@@ -210,6 +210,17 @@
                 android:textColor="#FFFFFFFF"
                 android:textColorHint="#99FFFFFF"
                 android:textSize="16sp" />
+
+            <!-- Tampilkan / sembunyikan deretan obrolan ala SMS -->
+            <ImageView
+                android:id="@+id/btnOverlayThread"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_gemini_icon"
+                android:contentDescription="Tampilkan obrolan"
+                android:padding="10dp"
+                android:src="@drawable/ic_ui_chat"
+                android:tint="#FFFFFFFF" />
 
             <ImageView
                 android:id="@+id/btnOverlayMic"

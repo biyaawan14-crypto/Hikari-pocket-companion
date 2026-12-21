@@ -231,6 +231,9 @@ class HybridBrain(
             appendLine("User sedang membagikan layar HP-nya secara live ke kamu. Gambar terlampir adalah layar saat ini" +
                 (if (!appLabel.isNullOrBlank()) " (aplikasi: $appLabel)." else "."))
             appendLine("Jangan membacakan data pribadi, nomor, alamat, atau isi pesan orang lain yang terlihat.")
+            appendLine("Kotak abu-abu polos di gambar adalah jendela Hikari sendiri yang sengaja ditutup: abaikan. " +
+                "Jangan mengomentari karakter anime/maskot yang melayang di layar; fokus pada isi aplikasi " +
+                "(video, gambar, teks) yang sedang dilihat User.")
             val recent = history.takeLast(6)
             if (recent.isNotEmpty()) {
                 appendLine("Obrolan terakhir:")

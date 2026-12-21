@@ -121,6 +121,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         UiKit.section(body, "Bersama Hikari")
+        UiKit.row(body, R.drawable.ic_ui_chat, "Riwayat chat", "Baca ulang & salin obrolan dengan Hikari") {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        }
         UiKit.row(body, R.drawable.ic_ui_alarm, "Pengingat", "Alarm & pengingat dari Hikari") {
             startActivity(Intent(this, RemindersActivity::class.java))
         }

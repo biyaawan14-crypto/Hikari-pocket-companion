@@ -67,6 +67,23 @@ Opsional di `~/ai-agent/.env`: `HIKARI_VISION_MODEL=...` (model vision lain),
 Aplikasi sensitif (bank, dompet, password, chat pribadi) tidak pernah ditangkap; Live mati
 sendiri saat layar mati atau 10 menit tidak dipakai.
 
+## Mode Asisten (tugas di HP)
+
+Pesan berupa tugas (mis. "cek sisa penyimpanan", "buat file catatan.txt di Download",
+"tugas: rapikan folder Download") dikirim ke AI Agent ASLI (`ai-agent-chat.sh`, punya `run_bash`).
+Obrolan biasa tetap lewat `hikari-agent-chat.sh` (tanpa alat).
+
+```bash
+cp hikari-task.sh ~/ai-agent/ && chmod +x ~/ai-agent/hikari-task.sh
+```
+
+- Hanya jalan bila konfirmasi perintah berisiko AI Agent MENYALA: buka `ai-agent-chat.sh`,
+  ketik `/confirm on`. Kalau mati, Hikari menolak mengerjakan tugas.
+- Perintah berisiko butuh jawaban y/N di terminal, jadi tidak pernah jalan dari bubble. Hikari
+  menawarkan "buka di Termux"; jawab sendiri di sana. (Termux perlu izin "tampil di atas
+  aplikasi lain" untuk membuka layarnya dari Hikari.)
+- `hikari-task.sh` tidak membaca API key; dari config hanya baris `BASH_CONFIRM`.
+
 ## Catatan
 
 - `hikari-bridge.sh` di folder ini adalah **template**. Kalau script di HP berbeda dan sudah

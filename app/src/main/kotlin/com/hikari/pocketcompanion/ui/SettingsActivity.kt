@@ -226,9 +226,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         UiKit.switchRow(body, "Sela Hikari dengan suara", "Saat ngobrol Live, bicara untuk memotong Hikari (lebih bagus pakai earphone)",
             OverlayPrefs.isBargeInEnabled(this)) { OverlayPrefs.setBargeInEnabled(this, it) }
-        UiKit.row(body, R.drawable.ic_ui_eye, "Kesadaran layar (lama)", "Reaksi ringan dari label aplikasi") {
-            startActivity(Intent(this, ScreenAwarenessActivity::class.java))
-        }
         UiKit.row(body, R.drawable.ic_ui_mic, "Layar obrolan suara", "Transkrip & mikrofon") {
             startActivity(Intent(this, VoiceActivity::class.java))
         }

@@ -23,6 +23,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.hikari.pocketcompanion.model.ScreenCategory
 import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.ForegroundAppDetector
 import com.hikari.pocketcompanion.util.OverlayPrefs
@@ -54,6 +55,13 @@ object LiveScreenHub {
     @Volatile private var latestAt = 0L
 
     val isOn: Boolean get() = state != State.OFF
+
+    /**
+     * Posisi jendela Hikari sendiri (karakter, bar chat, HUD) di layar, dalam piksel layar.
+     * Area ini ditutup abu-abu di setiap frame supaya AI tidak "melihat" Hikari sendiri.
+     * Dipasang OverlayService; dipanggil di thread utama.
+     */
+    @Volatile var maskProvider: (() -> List<android.graphics.Rect>)? = null
 
     fun publish(jpeg: ByteArray) {
         latestJpeg = jpeg
@@ -108,6 +116,7 @@ class LiveScreenService : Service() {
         private const val MAX_DIMENSION = 640
         private const val MAX_JPEG_BYTES = 70_000
         private const val IDLE_STOP_MS = 10 * 60_000L
+        private const val MASK_COLOR = 0xFF808080.toInt()
 
         /** Dipanggil overlay setiap User berinteraksi, supaya Live tidak mati sendiri. */
         @Volatile var lastInteractionAt = 0L
@@ -268,13 +277,20 @@ class LiveScreenService : Service() {
         LiveScreenHub.currentLabel = app?.label
         LiveScreenHub.currentPackage = app?.packageName
 
+        val isVideo = app?.category == ScreenCategory.VIDEO
+        // Sedang nonton video bersama Hikari: jangan anggap "lama tidak dipakai".
+        if (isVideo) lastInteractionAt = now
+
         val image = try { imageReader?.acquireLatestImage() } catch (_: Exception) { null }
         if (image == null) {
             LiveScreenHub.touch()
             return
         }
+        val masks = try { LiveScreenHub.maskProvider?.invoke().orEmpty() } catch (_: Exception) { emptyList() }
+        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(1)
         val result = try {
-            withContext(Dispatchers.Default) { encode(image) }
+            withContext(Dispatchers.Default) { encode(image, masks, screenW, screenH) }
         } catch (e: Exception) {
             Log.w(TAG, "Frame dilewati: ${e.message}")
             null
@@ -288,7 +304,9 @@ class LiveScreenService : Service() {
         val changed = lastSignature?.let { difference(it, signature) > 18 } ?: false
         lastSignature = signature
         val gapMs = OverlayPrefs.getLiveCommentGapSeconds(this) * 1000L
-        if (OverlayPrefs.getLiveMode(this) == OverlayPrefs.LIVE_MODE_COMPANION &&
+        // Di aplikasi video Hikari selalu ikut berkomentar (pose nonton), di aplikasi lain
+        // hanya bila mode "Teman nonton" dipilih.
+        if ((OverlayPrefs.getLiveMode(this) == OverlayPrefs.LIVE_MODE_COMPANION || isVideo) &&
             changed && now - lastCommentAt >= gapMs && OverlayService.isRunning
         ) {
             lastCommentAt = now
@@ -303,7 +321,12 @@ class LiveScreenService : Service() {
     }
 
     /** RGBA -> Bitmap -> JPEG, plus "sidik" 8x8 kecerahan untuk deteksi perubahan layar. */
-    private fun encode(image: android.media.Image): Pair<ByteArray, IntArray> {
+    private fun encode(
+        image: android.media.Image,
+        masks: List<android.graphics.Rect>,
+        screenW: Int,
+        screenH: Int
+    ): Pair<ByteArray, IntArray> {
         val plane = image.planes[0]
         val buffer = plane.buffer
         val w = image.width
@@ -323,6 +346,20 @@ class LiveScreenService : Service() {
                 val g = row[i + 1].toInt() and 0xFF
                 val b = row[i + 2].toInt() and 0xFF
                 pixels[y * w + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        // Tutup jendela Hikari sendiri (abu-abu polos) sebelum dikirim / dibandingkan.
+        val sx = w.toFloat() / screenW
+        val sy = h.toFloat() / screenH
+        val pad = 6
+        for (r in masks) {
+            val x0 = (r.left * sx).toInt() - pad
+            val y0 = (r.top * sy).toInt() - pad
+            val x1 = (r.right * sx).toInt() + pad
+            val y1 = (r.bottom * sy).toInt() + pad
+            for (y in y0.coerceAtLeast(0) until y1.coerceAtMost(h)) {
+                val base = y * w
+                for (x in x0.coerceAtLeast(0) until x1.coerceAtMost(w)) pixels[base + x] = MASK_COLOR
             }
         }
         val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)

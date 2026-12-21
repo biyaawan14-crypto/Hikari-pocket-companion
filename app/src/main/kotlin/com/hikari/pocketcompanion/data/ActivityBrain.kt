@@ -21,7 +21,7 @@ class ActivityBrain(private val random: Random = Random.Default) {
     @Deprecated("Gunakan BehaviorScheduler.decide")
     fun choose(stats: CharacterStats, last: HikariActivity, hour: Int): HikariActivity {
         val urgent = mutableListOf<HikariActivity>()
-        if (stats.energy < 22) urgent += HikariActivity.SLEEP
+        if (stats.energy < 10) urgent += HikariActivity.SLEEP
         if (stats.hunger < 25) urgent += HikariActivity.EAT
         if (stats.funLevel < 25) urgent += HikariActivity.PLAY
         if (urgent.isNotEmpty()) return urgent.random(random)
@@ -59,49 +59,49 @@ class ActivityBrain(private val random: Random = Random.Default) {
      */
     fun effects(activity: HikariActivity, stats: CharacterStats): CharacterStats = when (activity) {
         HikariActivity.IDLE -> stats.copy(funLevel = stats.funLevel + 1)
-        HikariActivity.WALK -> stats.copy(funLevel = stats.funLevel + 5, energy = stats.energy - 3)
+        HikariActivity.WALK -> stats.copy(funLevel = stats.funLevel + 5)
         HikariActivity.EAT -> stats.copy(
             hunger = stats.hunger + 25, mood = stats.mood + 5, affection = stats.affection + 2
         )
         HikariActivity.DRINK -> stats.copy(
-            hunger = stats.hunger + 6, energy = stats.energy + 8, mood = stats.mood + 3
+            hunger = stats.hunger + 6, energy = stats.energy + 3, mood = stats.mood + 3
         )
         HikariActivity.SLEEP -> stats.copy(
-            energy = stats.energy + 25, mood = stats.mood + 3, hunger = stats.hunger - 3
+            energy = stats.energy + 5, mood = stats.mood + 3, hunger = stats.hunger - 3
         )
         HikariActivity.PLAY -> stats.copy(
-            funLevel = stats.funLevel + 20, energy = stats.energy - 5,
+            funLevel = stats.funLevel + 20, energy = stats.energy - 1,
             mood = stats.mood + 8, affection = stats.affection + 3
         )
         HikariActivity.DANCE -> stats.copy(
-            funLevel = stats.funLevel + 18, energy = stats.energy - 8, mood = stats.mood + 10
+            funLevel = stats.funLevel + 18, energy = stats.energy - 2, mood = stats.mood + 10
         )
         HikariActivity.READ -> stats.copy(
-            funLevel = stats.funLevel + 10, energy = stats.energy - 2, mood = stats.mood + 4
+            funLevel = stats.funLevel + 10, mood = stats.mood + 4
         )
-        HikariActivity.SIT -> stats.copy(energy = stats.energy + 8, funLevel = stats.funLevel + 2)
+        HikariActivity.SIT -> stats.copy(energy = stats.energy + 2, funLevel = stats.funLevel + 2)
         HikariActivity.WATCH -> stats.copy(funLevel = stats.funLevel + 6, mood = stats.mood + 2)
         HikariActivity.WAVE -> stats.copy(affection = stats.affection + 4, mood = stats.mood + 5)
         HikariActivity.CLEAN -> stats.copy(
-            funLevel = stats.funLevel + 6, energy = stats.energy - 6, mood = stats.mood + 4
+            funLevel = stats.funLevel + 6, energy = stats.energy - 1, mood = stats.mood + 4
         )
         HikariActivity.EXERCISE -> stats.copy(
-            funLevel = stats.funLevel + 12, energy = stats.energy - 10, mood = stats.mood + 6
+            funLevel = stats.funLevel + 12, energy = stats.energy - 3, mood = stats.mood + 6
         )
         HikariActivity.THINK -> stats.copy(funLevel = stats.funLevel + 4, mood = stats.mood + 2)
         HikariActivity.TALK -> stats.copy(
             funLevel = stats.funLevel + 6, affection = stats.affection + 3, mood = stats.mood + 4
         )
-        HikariActivity.JUMP -> stats.copy(funLevel = stats.funLevel + 4, energy = stats.energy - 2)
+        HikariActivity.JUMP -> stats.copy(funLevel = stats.funLevel + 4)
 
         // Autonomous Daily Life System
         HikariActivity.WAKE_UP -> stats.copy(
-            energy = stats.energy + 14, mood = stats.mood + 6, hunger = stats.hunger - 2
+            energy = stats.energy + 5, mood = stats.mood + 6, hunger = stats.hunger - 2
         )
-        HikariActivity.SLEEPY -> stats.copy(energy = stats.energy - 2, mood = stats.mood - 1)
-        HikariActivity.LOOK_AROUND -> stats.copy(funLevel = stats.funLevel + 3, energy = stats.energy - 1)
+        HikariActivity.SLEEPY -> stats.copy(mood = stats.mood - 1)
+        HikariActivity.LOOK_AROUND -> stats.copy(funLevel = stats.funLevel + 3)
         HikariActivity.SING -> stats.copy(
-            funLevel = stats.funLevel + 10, mood = stats.mood + 8, energy = stats.energy - 3
+            funLevel = stats.funLevel + 10, mood = stats.mood + 8
         )
         HikariActivity.DAYDREAM -> stats.copy(funLevel = stats.funLevel + 3, mood = stats.mood + 2)
         HikariActivity.WAIT -> stats.copy(funLevel = stats.funLevel - 1, affection = stats.affection + 1)

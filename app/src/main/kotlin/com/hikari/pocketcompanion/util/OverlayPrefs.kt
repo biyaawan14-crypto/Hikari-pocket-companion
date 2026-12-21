@@ -181,6 +181,14 @@ object OverlayPrefs {
 
     // ---- Bar chat dari mana saja & ngobrol terus ----
     private const val KEY_EDGE_BUTTON = "edge_button_enabled"
+    private const val KEY_CHAT_THREAD = "chat_thread_visible"
+
+    /** Deretan obrolan ala SMS di atas bar chat: tampil (default) / disembunyikan. */
+    fun isChatThreadVisible(context: Context): Boolean = prefs(context).getBoolean(KEY_CHAT_THREAD, true)
+
+    fun setChatThreadVisible(context: Context, visible: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CHAT_THREAD, visible).apply()
+    }
     private const val KEY_EDGE_Y = "edge_button_y"
     private const val KEY_BARGE_IN = "barge_in_enabled"
 

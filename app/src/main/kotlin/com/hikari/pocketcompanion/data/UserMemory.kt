@@ -95,15 +95,28 @@ object UserMemory {
     }
 }
 
-/** Riwayat chat yang tersimpan (untuk panel riwayat di overlay), maks 100 pesan. */
+/**
+ * Riwayat chat yang tersimpan HANYA di HP (obrolan ala SMS + halaman Riwayat), maks 2.000 pesan.
+ * Pesan panjang disimpan utuh (mis. caption buatan Hikari) supaya bisa disalin.
+ */
 object ChatLog {
     private const val PREFS = "hikari_chat_log"
     private const val KEY = "messages"
-    private const val MAX = 100
+    private const val MAX = 2000
+    private const val MAX_CHARS = 20_000
 
     data class Entry(val fromUser: Boolean, val text: String, val at: Long)
 
+    @Volatile private var cache: List<Entry>? = null
+
     fun all(context: Context): List<Entry> {
+        cache?.let { return it }
+        val loaded = load(context)
+        cache = loaded
+        return loaded
+    }
+
+    private fun load(context: Context): List<Entry> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]").orEmpty()
         return try {
             val arr = JSONArray(raw)
@@ -119,14 +132,16 @@ object ChatLog {
     fun append(context: Context, fromUser: Boolean, text: String) {
         if (text.isBlank()) return
         val list = all(context).toMutableList()
-        list.add(Entry(fromUser, text.take(600), System.currentTimeMillis()))
+        list.add(Entry(fromUser, text.take(MAX_CHARS), System.currentTimeMillis()))
         while (list.size > MAX) list.removeAt(0)
+        cache = list
         val arr = JSONArray()
         list.forEach { arr.put(JSONObject().put("u", it.fromUser).put("t", it.text).put("a", it.at)) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
     }
 
     fun clear(context: Context) {
+        cache = emptyList()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
     }
 }

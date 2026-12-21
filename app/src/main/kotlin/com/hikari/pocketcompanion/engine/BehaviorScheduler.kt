@@ -101,7 +101,8 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
      * Urutan prioritas: kebutuhan kritis -> jadwal waktu -> penyesuaian emosi.
      */
     fun decide(stats: CharacterStats, hour: Int, nowMs: Long): Decision {
-        val criticalEnergy = stats.energy < 20
+        // Energi turun ikut waktu (penuh ~15 jam). Siang hari baru ngantuk bila benar-benar habis.
+        val criticalEnergy = stats.energy < 10
         val criticalHunger = stats.hunger < 20
         val criticalFun = stats.funLevel < 20
 
@@ -110,7 +111,7 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
         // 1. Kebutuhan
         when {
             criticalEnergy -> pairs += HikariActivity.SLEEP to 8
-            stats.energy < 32 -> {
+            stats.energy < 20 -> {
                 pairs += HikariActivity.SLEEPY to 5
                 pairs += HikariActivity.SIT to 4
             }
@@ -291,8 +292,8 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
         nowMs: Long
     ): Decision {
         val urgent = when (activity) {
-            HikariActivity.SLEEP -> stats.energy < 25
-            HikariActivity.SLEEPY -> stats.energy < 40
+            HikariActivity.SLEEP -> stats.energy < 12
+            HikariActivity.SLEEPY -> stats.energy < 20
             HikariActivity.EAT -> stats.hunger < 25
             HikariActivity.PLAY -> stats.funLevel < 25
             else -> false
@@ -300,7 +301,9 @@ class BehaviorScheduler(private val random: Random = Random.Default) {
 
         val base = activity.durationMs
         val duration = when (activity) {
-            HikariActivity.SLEEP -> if (isSleepTime(hour)) 45_000L else base
+            // Tidur malam panjang (energi pulih 2/menit, animasi ambil bantal tidak berulang terus);
+            // tidur siang singkat.
+            HikariActivity.SLEEP -> if (isSleepTime(hour)) 30L * 60 * 1000 else 3L * 60 * 1000
             HikariActivity.WAIT -> 12_000L
             else -> (base * (0.85 + random.nextDouble(0.3))).toLong()
         }

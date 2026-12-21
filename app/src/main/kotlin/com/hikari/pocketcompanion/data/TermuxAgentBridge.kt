@@ -178,6 +178,33 @@ object TermuxAgentBridge {
         }
     }
 
+    /**
+     * Jalankan script di sesi terminal Termux yang TAMPIL (bukan latar belakang), supaya User
+     * bisa membaca dan menjawab sendiri pertanyaan konfirmasi AI Agent. Hasilnya tidak dikirim
+     * balik ke Hikari.
+     */
+    fun openInTerminal(context: Context, scriptName: String, args: List<String>): Boolean {
+        require(SCRIPT_NAME.matches(scriptName)) { "Nama script tidak valid" }
+        val app = context.applicationContext
+        if (!isReady(app)) return false
+        val intent = Intent(ACTION_RUN_COMMAND).apply {
+            setClassName(TERMUX_PACKAGE, RUN_COMMAND_SERVICE)
+            putExtra("com.termux.RUN_COMMAND_PATH", "$TERMUX_PREFIX/bin/bash")
+            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", (listOf("$AGENT_DIR/$scriptName") + args).toTypedArray())
+            putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME)
+            putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+            // 0 = buat sesi baru, pindah ke sesi itu, dan buka layar Termux.
+            putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+            putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "Tugas dari Hikari")
+        }
+        return try {
+            app.startService(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun unwrap(result: Result): String {
         val text = result.text.trim()
         if (result.errCode != null && result.errCode != 0) {

@@ -84,11 +84,6 @@
             android:label="@string/voice_title"
             android:theme="@style/Theme.HikariPocketCompanion" />
         <activity
-            android:name=".ui.ScreenAwarenessActivity"
-            android:exported="false"
-            android:label="@string/screen_title"
-            android:theme="@style/Theme.HikariPocketCompanion" />
-        <activity
             android:name=".ui.MicPermissionActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -115,12 +110,6 @@
                 android:value="floating_companion_overlay" />
         </service>
 
-        <!-- MediaProjection hanya aktif setelah persetujuan eksplisit pengguna -->
-        <service
-            android:name=".service.ScreenCaptureService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
-
         <activity
             android:name=".ui.TermuxPermissionActivity"
             android:exported="false"
@@ -139,6 +128,9 @@
             android:exported="false" />
         <activity
             android:name=".ui.RemindersActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.HistoryActivity"
             android:exported="false" />
         <activity
             android:name=".ui.LiveConsentActivity"

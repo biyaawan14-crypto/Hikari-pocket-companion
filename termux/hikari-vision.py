@@ -62,6 +62,49 @@ def load_env():
     return values
 
 
+# Key Groq selalu diawali "gsk_"; juga kenali pola api_key di file .json/.py/.yaml.
+GSK = re.compile(r"gsk_[A-Za-z0-9]{20,}")
+ASSIGN = re.compile(
+    r"""(?i)(?:groq[_-]?api[_-]?key|api[_-]?key)["']?\s*[:=]\s*["']([^"'\s,}]{16,})["']?"""
+)
+TEXT_EXT = (".env", ".sh", ".py", ".json", ".yaml", ".yml", ".toml", ".conf", ".cfg", ".ini", ".txt", "")
+
+
+def scan_for_key():
+    """Cari key di folder AI Agent (dan ~/.config). Mengembalikan (key, nama_file) — key tidak dicetak."""
+    roots = [AGENT_DIR, os.path.expanduser("~/.config")]
+    files = []
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            depth = dirpath[len(root):].count(os.sep)
+            dirnames[:] = [d for d in dirnames if d not in ("node_modules", ".git", "__pycache__", "venv", ".venv")]
+            if depth >= 3:
+                dirnames[:] = []
+            for name in filenames:
+                if os.path.splitext(name)[1].lower() in TEXT_EXT:
+                    files.append(os.path.join(dirpath, name))
+    files += [os.path.expanduser(p) for p in ("~/.bashrc", "~/.profile", "~/.bash_profile")]
+    fallback = None
+    for path in files:
+        try:
+            if os.path.getsize(path) > 1_000_000:
+                continue
+            with open(path, encoding="utf-8", errors="ignore") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        m = GSK.search(text)
+        if m:
+            return m.group(0), path
+        if fallback is None:
+            m = ASSIGN.search(text)
+            if m and not m.group(1).startswith("$"):
+                fallback = (m.group(1), path)
+    return fallback or ("", "")
+
+
 def setting(env_file, name, default=""):
     return os.environ.get(name) or env_file.get(name) or default
 
@@ -94,12 +137,18 @@ def main():
     env_file = load_env()
     key_var = setting(env_file, "HIKARI_VISION_KEY_VAR", "GROQ_API_KEY")
     api_key = setting(env_file, key_var)
+    key_source = "env / .env" if api_key else ""
+    if not api_key:
+        api_key, key_source = scan_for_key()
     url = setting(env_file, "HIKARI_VISION_URL", "https://api.groq.com/openai/v1/chat/completions")
     first = setting(env_file, "HIKARI_VISION_MODEL")
     models = ([first] if first else []) + [m for m in DEFAULT_MODELS if m != first]
 
     if "--cek" in sys.argv:
-        print("key", key_var, "ditemukan" if api_key else "TIDAK ditemukan")
+        if api_key:
+            print("key ditemukan di:", key_source.replace(os.path.expanduser("~"), "~"))
+        else:
+            print("key TIDAK ditemukan di ~/ai-agent, ~/.config, ~/.bashrc")
         print("url", url)
         print("model", ", ".join(models))
         return 0 if api_key else 3

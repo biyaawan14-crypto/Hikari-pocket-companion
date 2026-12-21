@@ -2,6 +2,8 @@ package com.hikari.pocketcompanion.data
 
 import android.app.IntentService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 
 /**
@@ -31,10 +33,16 @@ class TermuxResultService : IntentService("HikariTermuxResult") {
         // juga menaruhnya di dalam Bundle "result".
         val bundle = intent.getBundleExtra("result") ?: intent.extras
         if (bundle == null) {
-            TermuxAgentBridge.completeError(id, "Hikari tidak menerima hasil dari Termux.")
+            Handler(Looper.getMainLooper()).post {
+                TermuxAgentBridge.completeError(id, "Hikari tidak menerima hasil dari Termux.")
+            }
             return
         }
 
-        TermuxAgentBridge.complete(id, bundle)
+        // Salin bundle agar aman dipakai lintas thread.
+        val copy = android.os.Bundle(bundle)
+        Handler(Looper.getMainLooper()).post {
+            TermuxAgentBridge.complete(id, copy)
+        }
     }
 }

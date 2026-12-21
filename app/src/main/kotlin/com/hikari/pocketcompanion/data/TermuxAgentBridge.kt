@@ -7,10 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -53,7 +50,7 @@ object TermuxAgentBridge {
         return try {
             val pm = context.packageManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(TERMUX_PACKAGE, android.content.pm.PackageManager.PackageInfoFlags.of(0))
+                pm.getPackageInfo(TERMUX_PACKAGE, android.content.pm.PackageManager.PackageInfoFlags.of(0L))
             } else {
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(TERMUX_PACKAGE, 0)
@@ -129,15 +126,9 @@ object TermuxAgentBridge {
                 )
             }
 
-            val result = try {
-                withTimeout(timeoutMs) { deferred.await() }
-            } catch (e: TimeoutCancellationException) {
-                // withTimeout timeout: coroutine masih aktif. Pembatalan eksternal: teruskan.
-                if (currentCoroutineContext().isActive) {
-                    throw BridgeException("AI Termux tidak merespons dalam ${timeoutMs / 1000} detik.")
-                }
-                throw e
-            }
+            // withTimeoutOrNull: timeout -> null; cancellation eksternal -> tetap propagate.
+            val result = withTimeoutOrNull(timeoutMs) { deferred.await() }
+                ?: throw BridgeException("AI Termux tidak merespons dalam ${timeoutMs / 1000} detik.")
 
             return unwrap(result)
         } finally {

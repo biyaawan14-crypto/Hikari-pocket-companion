@@ -228,19 +228,18 @@ class VoiceActivity : AppCompatActivity() {
         aiStatus.text = "Menguji koneksi ke AI Agent Termux..."
         btnTestAi.isEnabled = false
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    TermuxAgentBridge.ask(
-                        this@VoiceActivity,
-                        "Balas satu kalimat singkat: Halo dari Hikari."
-                    )
-                }
-            }
-            btnTestAi.isEnabled = true
-            result.onSuccess { answer ->
+            try {
+                val answer = TermuxAgentBridge.ask(
+                    this@VoiceActivity,
+                    "Balas satu kalimat singkat: Halo dari Hikari."
+                )
                 aiStatus.text = "OK. AI Termux merespons: ${answer.take(180)}"
-            }.onFailure { error ->
-                aiStatus.text = "Gagal: ${error.message ?: error.javaClass.simpleName}"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                aiStatus.text = "Gagal: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                btnTestAi.isEnabled = true
             }
         }
     }

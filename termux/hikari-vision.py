@@ -176,7 +176,13 @@ def call(url, api_key, model, prompt, image):
     request = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + api_key},
+        # User-Agent bawaan Python ("Python-urllib") diblokir Cloudflare (error 1010) di Groq dkk.
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": "Bearer " + api_key,
+            "User-Agent": "curl/8.11.1",
+        },
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=35) as response:

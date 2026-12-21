@@ -127,7 +127,7 @@ class HybridBrain(
             val prompt = buildPrompt(history, stats)
             // AI Agent mencetak "🤖" di depan jawaban: buang. Jawaban kosong = model ingin
             // menjalankan perintah (alat), padahal jalur chat tanpa alat -> pindah ke Mode Asisten.
-            val answer = bridge.ask(appContext, prompt).trim().removePrefix("🤖").trim()
+            val answer = AssistantTask.plain(bridge.ask(appContext, prompt).trim().removePrefix("🤖"))
             if (answer.isBlank()) {
                 lastAiError = EMPTY_WANTS_TOOLS
                 null

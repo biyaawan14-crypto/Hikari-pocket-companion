@@ -45,11 +45,36 @@ object AssistantTask {
         return VERBS.containsMatchIn(t) && DEVICE.containsMatchIn(t)
     }
 
+    /** Ditempel di belakang tugas: jawaban akhir singkat & tanpa format terminal. */
+    private const val STYLE_HINT = "\n\n(Setelah tugas selesai, jawab dalam 1-3 kalimat bahasa Indonesia santai. " +
+        "Tanpa tabel, tanpa markdown, tanpa blok kode; sebut angka/hasil pentingnya saja.)"
+
+    /**
+     * Buang format markdown/terminal supaya rapi di bubble: **tebal**, `kode`, blok ```, judul #,
+     * dan tabel (baris pemisah dibuang, sel jadi "a: b").
+     */
+    fun plain(raw: String): String {
+        val out = mutableListOf<String>()
+        for (line0 in raw.lines()) {
+            var line = line0.trim()
+            if (line.startsWith("```")) continue
+            if (line.matches(Regex("^\\|?\\s*:?-{2,}.*"))) continue // pemisah tabel |---|---|
+            if (line.startsWith("|")) {
+                line = line.trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" • ")
+            }
+            line = line.replace(Regex("^#{1,6}\\s*"), "")
+                .replace("**", "").replace("__", "").replace("`", "")
+                .replace(Regex("^[-*]\\s+"), "• ")
+            out += line
+        }
+        return out.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
     fun stripPrefix(text: String): String = text.replaceFirst(PREFIX, "").trim().ifBlank { text.trim() }
 
     suspend fun run(context: Context, text: String): Outcome {
         val raw = try {
-            TermuxAgentBridge.runScript(context, SCRIPT, emptyList(), stripPrefix(text), TIMEOUT_MS, "Hikari Asisten")
+            TermuxAgentBridge.runScript(context, SCRIPT, emptyList(), stripPrefix(text) + STYLE_HINT, TIMEOUT_MS, "Hikari Asisten")
         } catch (e: TermuxAgentBridge.BridgeException) {
             val msg = e.message.orEmpty()
             return if (msg.contains("tidak ditemukan", true) || msg.contains("No such file", true)) {
@@ -69,7 +94,7 @@ object AssistantTask {
         val commands = body.filter { it.startsWith("$ ") }.map { it.removePrefix("$ ").trim() }.filter { it.isNotBlank() }
         val text = body.joinToString("\n")
         val lastBot = text.lastIndexOf("🤖")
-        val answer = (if (lastBot >= 0) text.substring(lastBot + "🤖".length) else text).trim()
+        val answer = plain(if (lastBot >= 0) text.substring(lastBot + "🤖".length) else text)
         return when {
             needsTermux -> Outcome(Kind.NEEDS_TERMUX, answer, commands)
             answer.isBlank() -> Outcome(Kind.FAILED, "AI Agent selesai tanpa jawaban.", commands)

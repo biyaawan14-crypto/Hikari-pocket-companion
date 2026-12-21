@@ -15,10 +15,14 @@ Uji di Termux:  python ~/ai-agent/hikari-vision.py --cek   (key terbaca?)
                 python ~/ai-agent/hikari-vision.py --tes   (kirim gambar contoh ke AI)
 """
 import glob
+import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -160,6 +164,34 @@ def candidates(values):
     return out
 
 
+def call_curl(url, api_key, payload):
+    """POST JSON lewat curl. Key ditulis ke file sementara (izin 600), bukan argumen perintah."""
+    fd, header_file = tempfile.mkstemp(prefix="hikari-vision-", suffix=".h")
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write("Authorization: Bearer " + api_key + "\n")
+            fh.write("Content-Type: application/json\n")
+        os.chmod(header_file, 0o600)
+        proc = subprocess.run(
+            ["curl", "-sS", "--max-time", "35", "-X", "POST", url,
+             "-H", "@" + header_file, "--data-binary", "@-", "-w", "\n%{http_code}"],
+            input=payload, capture_output=True, timeout=40,
+        )
+    finally:
+        try:
+            os.remove(header_file)
+        except OSError:
+            pass
+    out = proc.stdout.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        raise RuntimeError("curl gagal: " + proc.stderr.decode("utf-8", "replace").strip()[:160])
+    body_text, _, code_text = out.rpartition("\n")
+    code = int(code_text) if code_text.strip().isdigit() else 0
+    if code >= 400 or code == 0:
+        raise urllib.error.HTTPError(url, code, "HTTP error", None, io.BytesIO(body_text.encode("utf-8")))
+    return json.loads(body_text)
+
+
 def call(url, api_key, model, prompt, image):
     body = {
         "model": model,
@@ -173,20 +205,24 @@ def call(url, api_key, model, prompt, image):
             ],
         }],
     }
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        # User-Agent bawaan Python ("Python-urllib") diblokir Cloudflare (error 1010) di Groq dkk.
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer " + api_key,
-            "User-Agent": "curl/8.11.1",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=35) as response:
-        data = json.load(response)
+    payload = json.dumps(body).encode("utf-8")
+    # Cloudflare di Groq dkk menolak koneksi Python (error 1010), tapi menerima curl —
+    # sama seperti AI Agent. Jadi kirim lewat curl; urllib hanya cadangan bila curl tidak ada.
+    if shutil.which("curl"):
+        data = call_curl(url, api_key, payload)
+    else:
+        request = urllib.request.Request(
+            url,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer " + api_key,
+                "User-Agent": "curl/8.11.1",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=35) as response:
+            data = json.load(response)
     return (data["choices"][0]["message"]["content"] or "").strip()
 
 

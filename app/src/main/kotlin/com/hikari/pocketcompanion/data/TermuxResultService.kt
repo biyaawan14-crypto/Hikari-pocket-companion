@@ -1,26 +1,39 @@
 package com.hikari.pocketcompanion.data
 
-import android.app.IntentService
+import android.app.Service
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
+import android.os.Bundle
+import android.os.IBinder
 import android.util.Log
 
 /**
  * Menerima callback hasil dari Termux RUN_COMMAND.
  *
- * Termux akan mengirim PendingIntent hasil dengan extras:
- * - stdout, stderr, exitCode, err, errmsg (sesuai kontrak RUN_COMMAND).
- * Bundle "result" juga didukung untuk kompatibilitas.
+ * Termux mengirim PendingIntent hasil dengan Bundle "result" berisi
+ * stdout, stderr, exitCode, err, errmsg. Extras langsung juga didukung.
+ *
+ * Service biasa (bukan IntentService yang sudah deprecated). Pekerjaannya cuma
+ * menyalin Bundle dan menyelesaikan CompletableDeferred, jadi aman di main thread.
  */
-class TermuxResultService : IntentService("HikariTermuxResult") {
+class TermuxResultService : Service() {
 
     companion object {
         const val EXTRA_EXECUTION_ID = "execution_id"
         private const val TAG = "HikariTermuxResult"
     }
 
-    override fun onHandleIntent(intent: Intent?) {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try {
+            handle(intent)
+        } finally {
+            stopSelf(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun handle(intent: Intent?) {
         if (intent == null) return
 
         val id = intent.getIntExtra(EXTRA_EXECUTION_ID, -1)
@@ -29,20 +42,11 @@ class TermuxResultService : IntentService("HikariTermuxResult") {
             return
         }
 
-        // Termux RUN_COMMAND menaruh hasil sebagai extras; beberapa implementasi
-        // juga menaruhnya di dalam Bundle "result".
         val bundle = intent.getBundleExtra("result") ?: intent.extras
         if (bundle == null) {
-            Handler(Looper.getMainLooper()).post {
-                TermuxAgentBridge.completeError(id, "Hikari tidak menerima hasil dari Termux.")
-            }
+            TermuxAgentBridge.completeError(id, "Hikari tidak menerima hasil dari Termux.")
             return
         }
-
-        // Salin bundle agar aman dipakai lintas thread.
-        val copy = android.os.Bundle(bundle)
-        Handler(Looper.getMainLooper()).post {
-            TermuxAgentBridge.complete(id, copy)
-        }
+        TermuxAgentBridge.complete(id, Bundle(bundle))
     }
 }

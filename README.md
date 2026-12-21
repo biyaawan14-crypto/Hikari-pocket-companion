@@ -23,5 +23,5 @@ Lihat:
 - Skeleton Activity + izin overlay.
 - Skeleton foreground service overlay.
 - Overlay karakter sederhana dengan drag/tap.
-- AI lokal rule-based (`CompanionBrain` + `RuleBasedBrain`).
+- AI lokal rule-based (`CompanionBrain` + `RuleBasedBrain`) + AI Agent Termux untuk obrolan bebas (setup: `termux/README.md`).
 - Workflow CI Android (`.github/workflows/android.yml`).

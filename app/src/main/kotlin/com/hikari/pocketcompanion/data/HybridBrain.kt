@@ -72,7 +72,7 @@ class HybridBrain(
      * Kesiapan backend AI Termux.
      * Bukan cek API key/endpoint Hikari (Hikari tidak menyimpan konfigurasi AI).
      */
-    fun isAiConfigured(): Boolean = bridge.isTermuxInstalled(appContext)
+    fun isAiConfigured(): Boolean = bridge.isReady(appContext)
 
     fun providerLabel(): String = "AI Termux (Agent)"
 

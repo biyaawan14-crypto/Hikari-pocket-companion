@@ -207,7 +207,10 @@ class VoiceActivity : AppCompatActivity() {
 
     private fun renderAiStatus() {
         val installed = TermuxAgentBridge.isTermuxInstalled(this)
-        aiStatus.text = if (installed) {
+        aiStatus.text = if (installed && !TermuxAgentBridge.hasRunCommandPermission(this)) {
+            "Termux terdeteksi, tapi izin \"Jalankan perintah di Termux\" belum diberikan. " +
+                "Tekan tes koneksi untuk meminta izin."
+        } else if (installed) {
             "Termux terdeteksi. Obrolan bebas akan dikirim ke AI Agent Termux " +
                 "(~/ai-agent/hikari-bridge.sh). Perintah lokal tetap diproses offline."
         } else {
@@ -223,6 +226,11 @@ class VoiceActivity : AppCompatActivity() {
     private fun testAiConnection() {
         if (!TermuxAgentBridge.isTermuxInstalled(this)) {
             aiStatus.text = "Termux belum terpasang."
+            return
+        }
+        if (!TermuxAgentBridge.hasRunCommandPermission(this)) {
+            aiStatus.text = "Izin Termux belum diberikan. Setujui dialog izin, lalu tekan tes lagi."
+            startActivity(Intent(this, TermuxPermissionActivity::class.java))
             return
         }
         aiStatus.text = "Menguji koneksi ke AI Agent Termux..."
@@ -365,6 +373,12 @@ class VoiceActivity : AppCompatActivity() {
         btnStart.isEnabled = listenState == SpeechInputEngine.State.IDLE &&
             !isSpeaking && speech.isAvailable()
         btnStop.isEnabled = listenState != SpeechInputEngine.State.IDLE
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Status AI bisa berubah setelah dialog izin Termux ditutup.
+        renderAiStatus()
     }
 
     override fun onPause() {

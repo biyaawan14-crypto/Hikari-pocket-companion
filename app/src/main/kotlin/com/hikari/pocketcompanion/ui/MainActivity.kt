@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.hikari.pocketcompanion.R
+import com.hikari.pocketcompanion.data.TermuxAgentBridge
 import com.hikari.pocketcompanion.service.OverlayService
 import com.hikari.pocketcompanion.util.PermissionHelper
 
@@ -22,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var btnOverlayPermission: Button
     private lateinit var btnToggleCompanion: Button
+    private lateinit var btnTermuxPermission: Button
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -47,6 +49,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, FoodActivity::class.java))
         }
         btnToggleCompanion = findViewById(R.id.btnToggleCompanion)
+        btnTermuxPermission = findViewById(R.id.btnTermuxPermission)
+        btnTermuxPermission.setOnClickListener {
+            startActivity(Intent(this, TermuxPermissionActivity::class.java))
+        }
 
         btnOverlayPermission.setOnClickListener {
             startActivity(PermissionHelper.overlaySettingsIntent(this))
@@ -93,12 +99,22 @@ class MainActivity : AppCompatActivity() {
             ) == PackageManager.PERMISSION_GRANTED
         } else true
 
-        statusText.text = when {
+        val termuxInstalled = TermuxAgentBridge.isTermuxInstalled(this)
+        val termuxGranted = termuxInstalled && TermuxAgentBridge.hasRunCommandPermission(this)
+        val mainStatus = when {
             !overlayGranted -> "Status: izin overlay belum diberikan"
             !notifGranted -> "Status: izin notifikasi belum diberikan"
             OverlayService.isRunning -> "Status: Hikari sedang aktif"
             else -> "Status: siap"
         }
+        val aiStatus = when {
+            !termuxInstalled -> "AI: Termux belum terpasang (pakai otak lokal)"
+            !termuxGranted -> "AI: izin Termux belum diberikan (pakai otak lokal)"
+            else -> "AI: AI Agent Termux siap"
+        }
+        statusText.text = "$mainStatus\n$aiStatus"
+        btnTermuxPermission.visibility =
+            if (termuxInstalled && !termuxGranted) android.view.View.VISIBLE else android.view.View.GONE
         btnToggleCompanion.isEnabled = overlayGranted
         btnToggleCompanion.text = if (OverlayService.isRunning) "Hentikan Companion" else "Mulai Companion"
     }

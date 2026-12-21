@@ -27,7 +27,10 @@ object TermuxAgentBridge {
     private const val TERMUX_HOME = "/data/data/com.termux/files/home"
     private const val TERMUX_PREFIX = "/data/data/com.termux/files/usr"
     private const val BRIDGE_SCRIPT = "$TERMUX_HOME/ai-agent/hikari-bridge.sh"
-    private const val DEFAULT_TIMEOUT_MS = 120_000L
+    /** Izin Termux (protection level dangerous): harus diminta saat runtime. */
+    const val RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND"
+    /** Obrolan: jangan sampai jawaban datang terlalu telat dan terasa nyasar. */
+    const val DEFAULT_TIMEOUT_MS = 45_000L
 
     private val ids = AtomicInteger(1000)
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<Result>>()
@@ -61,6 +64,15 @@ object TermuxAgentBridge {
         }
     }
 
+    fun hasRunCommandPermission(context: Context): Boolean =
+        androidx.core.content.ContextCompat.checkSelfPermission(
+            context, RUN_COMMAND_PERMISSION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    /** Termux terpasang DAN izin RUN_COMMAND sudah diberikan ke Hikari. */
+    fun isReady(context: Context): Boolean =
+        isTermuxInstalled(context) && hasRunCommandPermission(context)
+
     /**
      * Kirim prompt ke AI Agent Termux dan tunggu jawaban teks.
      *
@@ -77,6 +89,13 @@ object TermuxAgentBridge {
         if (!isTermuxInstalled(app)) {
             throw BridgeException(
                 "Termux belum terpasang. Instal Termux lalu siapkan ~/ai-agent/hikari-bridge.sh."
+            )
+        }
+
+        if (!hasRunCommandPermission(app)) {
+            throw BridgeException(
+                "Izin \"Jalankan perintah di Termux\" belum diberikan ke Hikari. " +
+                    "Buka Hikari lalu tekan tombol izin Termux."
             )
         }
 
@@ -116,8 +135,8 @@ object TermuxAgentBridge {
                 app.startService(intent)
             } catch (se: SecurityException) {
                 throw BridgeException(
-                    "Izin RUN_COMMAND Termux belum diaktifkan. Aktifkan 'Allow external apps' di Termux, " +
-                        "lalu beri izin com.termux.permission.RUN_COMMAND untuk Hikari."
+                    "Termux menolak perintah dari Hikari. Tambahkan allow-external-apps=true di " +
+                        "~/.termux/termux.properties, jalankan termux-reload-settings, lalu coba lagi."
                 )
             } catch (e: Exception) {
                 throw BridgeException(

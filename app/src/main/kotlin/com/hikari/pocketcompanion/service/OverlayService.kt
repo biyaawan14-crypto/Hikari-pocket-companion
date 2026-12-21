@@ -43,6 +43,7 @@ import com.hikari.pocketcompanion.R
 import com.hikari.pocketcompanion.data.ActivityBrain
 import com.hikari.pocketcompanion.data.ForegroundAppDetector
 import com.hikari.pocketcompanion.data.HybridBrain
+import com.hikari.pocketcompanion.data.TermuxAgentBridge
 import com.hikari.pocketcompanion.data.RuleBasedBrain
 import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
@@ -52,6 +53,7 @@ import com.hikari.pocketcompanion.model.MessageSender
 import com.hikari.pocketcompanion.ui.ChatInputActivity
 import com.hikari.pocketcompanion.ui.FoodActivity
 import com.hikari.pocketcompanion.ui.MicPermissionActivity
+import com.hikari.pocketcompanion.ui.TermuxPermissionActivity
 import com.hikari.pocketcompanion.ui.ScreenAwarenessActivity
 import com.hikari.pocketcompanion.ui.VoiceActivity
 import com.hikari.pocketcompanion.engine.BehaviorScheduler
@@ -135,7 +137,8 @@ class OverlayService : Service() {
          * Batas total menunggu AI Agent Termux (termasuk startup script + provider).
          * Lewat ini balasan lokal dipertahankan.
          */
-        private const val AI_STREAM_TIMEOUT_MS = 120_000L
+        // Sedikit di atas timeout bridge, supaya error bridge yang jelas lebih dulu muncul.
+        private const val AI_STREAM_TIMEOUT_MS = TermuxAgentBridge.DEFAULT_TIMEOUT_MS + 5_000L
 
         /** Jeda minimum antar-update bubble saat streaming. */
         private const val BUBBLE_STREAM_REFRESH_MS = 90L
@@ -176,6 +179,7 @@ class OverlayService : Service() {
     private var blinkJob: Job? = null
     private var bubbleJob: Job? = null
     private var chatReplyJob: Job? = null
+    private var termuxPermissionAsked = false
     private var activityJob: Job? = null
     private var screenJob: Job? = null
 
@@ -1104,6 +1108,8 @@ class OverlayService : Service() {
         chatReplyJob?.cancel()
         enterActivity(HikariActivity.TALK, manual = true)
 
+        maybeAskTermuxPermission()
+
         val contextSnapshot = history.toList()
         chatReplyJob = serviceScope.launch {
             // serviceScope memakai Main.immediate; rule-based tidak melakukan I/O,
@@ -1143,6 +1149,25 @@ class OverlayService : Service() {
                 debugResult = "gagal dipakai, balasan lokal dipertahankan: $error"
                 updateUi()
             }
+        }
+    }
+
+    /**
+     * Izin RUN_COMMAND Termux diminta sekali per sesi overlay, saat pertama kali
+     * pengguna mengobrol bebas (mirip izin mikrofon). Ditolak -> tetap otak lokal.
+     */
+    private fun maybeAskTermuxPermission() {
+        if (termuxPermissionAsked) return
+        if (!TermuxAgentBridge.isTermuxInstalled(this)) return
+        if (TermuxAgentBridge.hasRunCommandPermission(this)) return
+        termuxPermissionAsked = true
+        try {
+            startActivity(
+                Intent(this, TermuxPermissionActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            debugResult = "gagal minta izin Termux: ${e.message ?: e.javaClass.simpleName}"
         }
     }
 

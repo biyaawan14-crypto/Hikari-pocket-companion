@@ -34,6 +34,13 @@
             android:text="Beri Izin Overlay" />
 
         <Button
+            android:id="@+id/btnTermuxPermission"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Izinkan AI Termux" />
+
+        <Button
             android:id="@+id/btnToggleCompanion"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

@@ -342,6 +342,30 @@ object OverlayPrefs {
         prefs(context).edit().putInt("greet_day_$slot", day).apply()
     }
 
+    // ---- Cuaca, usil, joget, istirahat ----
+    const val PRANK_OFF = "off"
+    const val PRANK_RARE = "jarang"
+    const val PRANK_OFTEN = "sering"
+
+    /** Kota untuk cuaca. Kosong = cuaca mati. */
+    fun getWeatherCity(context: Context): String = prefs(context).getString("weather_city", "").orEmpty().trim()
+    fun setWeatherCity(context: Context, city: String) {
+        prefs(context).edit().putString("weather_city", city.trim().take(60)).apply()
+    }
+    fun wasWeatherAsked(context: Context): Boolean = prefs(context).getBoolean("weather_asked", false)
+    fun setWeatherAsked(context: Context) = prefs(context).edit().putBoolean("weather_asked", true).apply()
+
+    fun getPrankMode(context: Context): String =
+        prefs(context).getString("prank_mode", PRANK_RARE).orEmpty().ifBlank { PRANK_RARE }
+    fun setPrankMode(context: Context, mode: String) = prefs(context).edit().putString("prank_mode", mode).apply()
+
+    /** Joget saat HP memutar suara media. Default mati: Android tidak membedakan musik dan video. */
+    fun isMusicDanceEnabled(context: Context): Boolean = prefs(context).getBoolean("music_dance", false)
+    fun setMusicDanceEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean("music_dance", on).apply()
+
+    fun isBreakReminderEnabled(context: Context): Boolean = prefs(context).getBoolean("break_reminder", true)
+    fun setBreakReminderEnabled(context: Context, on: Boolean) = prefs(context).edit().putBoolean("break_reminder", on).apply()
+
     // ---- Lemari: baju & aksesori ----
     private const val KEY_OUTFIT = "outfit_id"
     private const val KEY_ACCESSORY = "accessory_id"

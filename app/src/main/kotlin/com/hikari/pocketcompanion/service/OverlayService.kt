@@ -54,6 +54,8 @@ import com.hikari.pocketcompanion.data.ForegroundAppDetector
 import com.hikari.pocketcompanion.data.HybridBrain
 import com.hikari.pocketcompanion.data.TermuxAgentBridge
 import com.hikari.pocketcompanion.data.RuleBasedBrain
+import com.hikari.pocketcompanion.data.WeatherClient
+import com.hikari.pocketcompanion.engine.SpecialDays
 import com.hikari.pocketcompanion.model.CharacterMood
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
@@ -90,6 +92,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -155,6 +158,8 @@ class OverlayService : Service() {
         private const val SCREEN_POLL_MS = 10_000L
         private const val ENERGY_DRAIN_MINUTES = 9
         private const val THREAD_MAX = 80
+        private const val BREAK_AFTER_MINUTES = 60
+        private val TALK_EXIT = Regex("^(oke |ok |ya |hikari )*(udah(an)?|sudah(an)?|selesai|dadah|bye)( dulu| ya| deh| ngobrolnya| hikari)*[ .!~]*$", RegexOption.IGNORE_CASE)
         private val OPEN_TERMUX_REPLY = Regex("(buka|lanjut|jalankan).{0,12}termux|^\\s*(ya|iya|oke|ok|gas)\\s*[.!]*\\s*$", RegexOption.IGNORE_CASE)
         private const val SCREEN_COMMENT_GAP_MS = 30_000L
         private const val USER_TALK_QUIET_MS = 20_000L
@@ -252,6 +257,13 @@ class OverlayService : Service() {
     private var expressionJob: Job? = null
     private var debugVisible = false
     private var debugJob: Job? = null
+    private var prankJob: Job? = null
+    private var prankCaught = false
+    private var nextPrankAt = 0L
+    private var lastWeatherKind = ""
+    private var weatherJob: Job? = null
+    private var shownSpecial = ""
+    private var screenOnMinutes = 0
     private var flingJob: Job? = null
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleDetector: ScaleGestureDetector
@@ -501,6 +513,12 @@ class OverlayService : Service() {
         lastUnlockCount = Wardrobe.unlockedCount(stats.affection)
         updateLiveBadge()
         refreshEdgeButton()
+        planPrank()
+        serviceScope.launch {
+            delay(6_000L)
+            refreshWeather()
+            updateSpecialDay(announce = true)
+        }
     }
 
     /** Seed fase waktu dan jadwalkan "bangun tidur" sekali sehari bila start saat pagi. */
@@ -573,6 +591,7 @@ class OverlayService : Service() {
                 view.setBackgroundColor(Color.TRANSPARENT)
                 sendToCharacter("setAction", currentActivity.name.lowercase())
                 applyWardrobe()
+                sendToCharacter("window.hkAccessory", shownSpecial)
             }
         }
         webView.loadUrl("https://appassets.androidplatform.net/assets/hikari3d.html")
@@ -729,6 +748,14 @@ class OverlayService : Service() {
 
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (prankJob?.isActive == true) {
+                        // Ketahuan saat ngumpet: sentuhan ini jadi "BA!", bukan geser/ketuk biasa.
+                        prankCaught = true
+                        wasDragged = false
+                        tapCooldownUntil = System.currentTimeMillis() + 1_500L
+                        suppressGestureUntil = System.currentTimeMillis() + 600L
+                        return@setOnTouchListener true
+                    }
                     initialX = params.x
                     initialY = params.y
                     touchX = event.rawX
@@ -740,7 +767,8 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 8 || abs(dy) > 8) wasDragged = true
+                    // isDragging false = sentuhan awalnya dipakai untuk "ketahuan" saat usil.
+                    if (isDragging && (abs(dx) > 8 || abs(dy) > 8)) wasDragged = true
                     if (wasDragged) {
                         val maxX = (resources.displayMetrics.widthPixels - root.width.coerceAtLeast(1)).coerceAtLeast(0)
                         val maxY = (resources.displayMetrics.heightPixels - root.height.coerceAtLeast(1)).coerceAtLeast(0)
@@ -907,8 +935,13 @@ class OverlayService : Service() {
         characterScale = scale.coerceIn(0.6f, 2.0f)
         val params = characterParams ?: return
         val view = characterView ?: return
-        params.width = dp((140f * characterScale).roundToInt())
+        val base = dp((140f * characterScale).roundToInt())
+        params.width = maxOf(base, bubbleWidth)
         params.height = dp((180f * characterScale).roundToInt()) + bubbleExtra
+        characterContainer()?.let { box ->
+            box.layoutParams = box.layoutParams.apply { width = base }
+            if (bubbleWidth == 0) box.translationX = 0f
+        }
         val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
         val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
         params.x = params.x.coerceIn(0, maxX)
@@ -1298,6 +1331,15 @@ class OverlayService : Service() {
         behaviorScheduler.noteUserTalk(now)
         bumpInteraction(funDelta = 5, affectionDelta = 2, moodDelta = 2, persist = false)
 
+        // Pamit di mode ngobrol: tutup mikrofonnya.
+        if (conversationMode && TALK_EXIT.matches(text.trim())) {
+            chatReplyJob?.cancel()
+            endConversation(announce = false)
+            finishChatReply(HybridBrain.Reply(text = "Oke, ngobrolnya udahan dulu ya~ Panggil aku lagi kapan aja!",
+                expression = "wave", cause = "pamit", result = "mode ngobrol selesai", source = "perintah lokal"), speakReply = true)
+            return
+        }
+
         // 0) Tugas berisiko yang tadi ditunda: User setuju membukanya di Termux.
         val pendingTask = pendingTermuxTask
         if (pendingTask != null && OPEN_TERMUX_REPLY.containsMatchIn(text)) {
@@ -1319,7 +1361,7 @@ class OverlayService : Service() {
             AssistantRouter.liveControl(text)?.let {
                 HybridBrain.Reply(text = it.reply, expression = it.expression, intent = it.intent,
                     cause = "kontrol Live", result = "aksi ${it.intent}", source = "perintah lokal")
-            }
+            } ?: hybridBrain.openCommand(text)
         } else hybridBrain.command(text, stats)
         if (command != null) {
             chatReplyJob?.cancel()
@@ -1575,6 +1617,11 @@ class OverlayService : Service() {
             AssistantRouter.INTENT_OPEN_WARDROBE -> openActivity(WardrobeActivity::class.java)
             AssistantRouter.INTENT_OPEN_REMINDERS -> Unit
             AssistantRouter.INTENT_CHAT_CLEARED -> renderChatHistory()
+            AssistantRouter.INTENT_WEATHER -> refreshWeather()
+            AssistantRouter.INTENT_PRANK -> serviceScope.launch {
+                delay(2_500L)
+                startPeekPrank()
+            }
             AssistantRouter.INTENT_LIVE_START -> {
                 if (LiveScreenHub.isOn) {
                     LiveScreenService.send(this, LiveScreenService.ACTION_RESUME)
@@ -1813,7 +1860,11 @@ class OverlayService : Service() {
                         justReactedToTime = true
                     }
                 }
-                if (!justReactedToTime && !maybeGreet(cal)) maybeSpontaneous()
+                refreshWeather()
+                val special = updateSpecialDay(announce = !justReactedToTime)
+                if (!justReactedToTime && !special && !maybeBreakReminder() && !maybeGreet(cal) &&
+                    !maybeDanceToMusic() && !maybePrank()
+                ) maybeSpontaneous()
             }
         }
     }
@@ -1833,7 +1884,7 @@ class OverlayService : Service() {
                 val view = characterView ?: continue
                 val params = characterParams ?: continue
                 val character = characterContainer() ?: continue
-                if (currentActivity != HikariActivity.WALK || isDragging ||
+                if (currentActivity != HikariActivity.WALK || isDragging || prankJob?.isActive == true ||
                     System.currentTimeMillis() < autoWalkPausedUntil
                 ) continue
 
@@ -1964,36 +2015,63 @@ class OverlayService : Service() {
         bubbleJob?.cancel()
         // Jawaban panjang tampil lebih lama supaya sempat dibaca.
         // maxOf: durasi > 20 dtk tidak boleh membuat rentang kosong (dulu bikin crash).
-        val readMs = (text.length * 60L).coerceIn(durationMs, maxOf(durationMs, 20_000L))
+        val readMs = (text.length * 65L).coerceIn(durationMs, maxOf(durationMs, 35_000L))
         bubbleJob = serviceScope.launch {
             delay(readMs)
+            // Balon bertahan sampai Hikari selesai membacakannya.
+            while (isActive && voiceEnginesReady && voiceEngine.isSpeaking) delay(500L)
             bubble.visibility = View.GONE
             fitWindowToBubble(bubble)
         }
     }
 
-    /** Tinggi tambahan jendela karakter untuk bubble (jendela tumbuh ke atas, bukan karakter mengecil). */
+    /** Ukuran tambahan jendela karakter untuk bubble (jendela melebar & tumbuh ke atas, Hikari tetap di tempat). */
     private var bubbleExtra = 0
+    private var bubbleWidth = 0
+
+    /** Seberapa jauh Hikari terdorong ke bawah karena bubble tidak muat di atas layar. */
+    private var bubblePush = 0
 
     private fun fitWindowToBubble(bubble: TextView) {
         val params = characterParams ?: return
         val view = characterView ?: return
-        val newExtra = if (bubble.visibility == View.VISIBLE) {
+        val box = characterContainer() ?: return
+        val screenW = resources.displayMetrics.widthPixels
+        val base = dp((140f * characterScale).roundToInt())
+        val charH = dp((180f * characterScale).roundToInt())
+        var newWidth = 0
+        var newExtra = 0
+        if (bubble.visibility == View.VISIBLE) {
+            // Dulu bubble terjepit di lebar badan (140dp) sehingga teks panjang kepotong.
+            val maxW = minOf(dp(250), screenW - dp(16))
+            bubble.maxWidth = maxW
             bubble.measure(
-                View.MeasureSpec.makeMeasureSpec(dp(200), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            bubble.measuredHeight + dp(6)
-        } else 0
-        if (newExtra == bubbleExtra) return
-        val delta = newExtra - bubbleExtra
+            newWidth = maxOf(base, bubble.measuredWidth)
+            newExtra = bubble.measuredHeight + dp(6)
+        }
+        if (newExtra == bubbleExtra && newWidth == bubbleWidth) return
+
+        // Posisi badan Hikari di layar sebelum ukuran jendela diubah.
+        val charX = params.x + ((params.width - base) / 2f + box.translationX).roundToInt()
+        val charBottom = params.y + params.height - bubblePush
         bubbleExtra = newExtra
-        params.height = dp((180f * characterScale).roundToInt()) + bubbleExtra
-        // Geser jendela ke atas sebesar tambahan bubble supaya posisi Hikari tetap.
-        params.y = (params.y - delta).coerceIn(
-            -bubbleExtra,
-            (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
-        )
+        bubbleWidth = newWidth
+        params.width = maxOf(base, newWidth)
+        params.height = charH + newExtra
+        val side = params.width - base
+        if (side == 0) {
+            params.x = charX
+            box.translationX = 0f
+        } else {
+            params.x = (charX - side / 2).coerceIn(0, (screenW - params.width).coerceAtLeast(0))
+            box.translationX = (charX - params.x).coerceIn(0, side) - side / 2f
+        }
+        val top = charBottom - params.height
+        bubblePush = if (newExtra > 0) (dp(4) - top).coerceAtLeast(0) else 0
+        params.y = top + bubblePush
         try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
     }
 
@@ -2354,6 +2432,8 @@ class OverlayService : Service() {
         view.findViewById<View>(R.id.overlayQuickRepliesScroll)?.visibility = View.GONE
         view.findViewById<View>(R.id.overlayChatStatus)?.visibility = View.GONE
         view.findViewById<View>(R.id.overlayLiveRow)?.visibility = View.VISIBLE
+        // Ngobrol pakai suara: deretan chat disembunyikan, jawaban cukup lewat balon.
+        view.findViewById<View>(R.id.overlayChatHistoryScroll)?.visibility = View.GONE
         setMoreIcon(view, false)
         hideKeyboard(view)
         // Selama ngobrol, bar tidak merebut keyboard/tombol kembali dari aplikasi lain.
@@ -2374,6 +2454,7 @@ class OverlayService : Service() {
             view.findViewById<View>(R.id.overlayLiveRow)?.visibility = View.GONE
             view.findViewById<View>(R.id.overlayInputRow)?.visibility = View.VISIBLE
         }
+        renderChatHistory()
         setChatFocusable(true)
         updateMicButton(false)
         if (announce) showBubble(pick("Oke, ngobrolnya selesai~", "Sampai nanti ya~ panggil aku lagi"), 4_000)
@@ -2790,6 +2871,186 @@ class OverlayService : Service() {
         return true
     }
 
+    // ---------------- Cuaca, hari spesial, istirahat, joget, usil ----------------
+
+    /** Boleh menyela dengan kejutan kecil? Tidak saat User ngobrol, chat terbuka, Live, atau Hikari tidur. */
+    private fun canPlayAround(): Boolean =
+        characterView != null && chatView == null && !conversationMode && !LiveScreenHub.isOn && !isDragging &&
+            prankJob?.isActive != true && chatReplyJob?.isActive != true &&
+            currentActivity != HikariActivity.TALK && currentActivity != HikariActivity.SLEEP &&
+            System.currentTimeMillis() - lastUserTalkAt > 60_000L && isScreenOn()
+
+    private fun isScreenOn(): Boolean =
+        (getSystemService(POWER_SERVICE) as? PowerManager)?.isInteractive != false
+
+    private fun refreshWeather() {
+        val city = OverlayPrefs.getWeatherCity(this)
+        if (city.isBlank()) {
+            WeatherClient.isDue(city)
+            lastWeatherKind = ""
+            if (!OverlayPrefs.wasWeatherAsked(this) && canPlayAround()) {
+                OverlayPrefs.setWeatherAsked(this)
+                showBubble("Eh, kotamu di mana? Bilang \"kotaku Bandung\" di chat, nanti aku pantau cuacanya~", durationMs = 9_000)
+            }
+            return
+        }
+        if (!isScreenOn() || weatherJob?.isActive == true || !WeatherClient.isDue(city)) return
+        weatherJob = serviceScope.launch {
+            val w = withContext(Dispatchers.IO) { WeatherClient.refresh(city) } ?: return@launch
+            if (w.kind == lastWeatherKind) return@launch
+            val first = lastWeatherKind.isBlank()
+            lastWeatherKind = w.kind
+            // Payung/kipas cuma tampil 1 menit saat cuaca berubah (diatur di hikari-fx.js).
+            sendToCharacter("window.hkWeather", w.kind)
+            val line = when (w.kind) {
+                "rain" -> "Hujan nih di ${w.city}~ Untung aku bawa payung"
+                "storm" -> "Hiii, ada petir di ${w.city}, aku takut~"
+                "hot" -> "Panas banget, ${w.temp} derajat... kipas-kipas dulu~"
+                "clear" -> if (first) "" else "Eh, udah cerah lagi~"
+                else -> ""
+            }
+            if (line.isNotBlank() && canPlayAround()) showBubble(line, durationMs = 5_000)
+        }
+    }
+
+    /** @return true bila barusan mengucapkan salam hari spesial. */
+    private fun updateSpecialDay(announce: Boolean): Boolean {
+        if (characterView == null) return false
+        val today = SpecialDays.at(java.time.LocalDateTime.now())
+        // Topi tidur mengalah pada aksesori yang dipilih User di Lemari.
+        val hasOwn = Wardrobe.accessory(OverlayPrefs.getAccessory(this)).symbol.isNotBlank()
+        val accessory = if (today.accessory == "nightcap" && hasOwn) "" else today.accessory
+        if (accessory != shownSpecial) {
+            shownSpecial = accessory
+            sendToCharacter("window.hkAccessory", accessory)
+        }
+        val slot = today.slot ?: return false
+        val text = today.greeting ?: return false
+        if (!announce || !OverlayPrefs.isGreetingsEnabled(this) || !canPlayAround()) return false
+        val day = OverlayPrefs.todayKey()
+        if (OverlayPrefs.getGreetingDay(this, slot) == day) return false
+        OverlayPrefs.setGreetingDay(this, slot, day)
+        sayAloud(text, "cheer")
+        if (today.confetti) sendToCharacter("window.hkFx", "confetti")
+        return true
+    }
+
+    private fun sayAloud(text: String, expression: String) {
+        enterActivity(HikariActivity.TALK, manual = false)
+        showBubble(text, durationMs = 8_000)
+        showTemporaryExpression(expression, 5_000L)
+        ensureOverlayVoice()
+        voiceEngine.speak(text, EmotionEngine.toneForSpeech(text, stats))
+        ChatLog.append(this, fromUser = false, text = text)
+    }
+
+    /** Dipanggil tiap menit: layar menyala terus 1 jam -> ajak istirahat sebentar. */
+    private fun maybeBreakReminder(): Boolean {
+        if (!isScreenOn()) {
+            screenOnMinutes = 0
+            return false
+        }
+        screenOnMinutes++
+        if (screenOnMinutes < BREAK_AFTER_MINUTES || !OverlayPrefs.isBreakReminderEnabled(this) || !canPlayAround()) return false
+        screenOnMinutes = 0
+        sayAloud(pick("Udah sejam nih natap layar, istirahatin mata bentar yuk~", "Stretching dulu yuk, udah satu jam lho~"), "wave")
+        return true
+    }
+
+    private fun maybeDanceToMusic(): Boolean {
+        if (!OverlayPrefs.isMusicDanceEnabled(this) || !canPlayAround()) return false
+        if (voiceEnginesReady && voiceEngine.isSpeaking) return false
+        val audio = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return false
+        if (!audio.isMusicActive) return false
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val dance = behaviorScheduler.decisionFor(HikariActivity.DANCE, stats, hour)
+        applyDecision(dance.copy(durationMs = 40_000L, cause = "ada musik diputar", speak = false), manual = false)
+        return true
+    }
+
+    private fun planPrank() {
+        val minutes = if (OverlayPrefs.getPrankMode(this) == OverlayPrefs.PRANK_OFTEN) 4 + random.nextInt(4) else 15 + random.nextInt(11)
+        nextPrankAt = System.currentTimeMillis() + minutes * 60_000L
+    }
+
+    private fun maybePrank(): Boolean {
+        if (System.currentTimeMillis() < nextPrankAt) return false
+        val allowed = OverlayPrefs.getPrankMode(this) != OverlayPrefs.PRANK_OFF && canPlayAround()
+        planPrank()
+        if (allowed) startPeekPrank()
+        return allowed
+    }
+
+    /** Ciluk ba: lari ke tepi layar, ngumpet separuh badan, lalu "BA!" saat disentuh (atau kecewa kalau dicuekin). */
+    private fun startPeekPrank() {
+        val params = characterParams ?: return
+        if (characterView == null || use3DFallback || prankJob?.isActive == true || isDragging || LiveScreenHub.isOn) return
+        flingJob?.cancel()
+        bubbleJob?.cancel()
+        characterView?.findViewById<TextView>(R.id.characterBubble)?.let {
+            it.visibility = View.GONE
+            fitWindowToBubble(it)
+        }
+        prankCaught = false
+        prankJob = serviceScope.launch {
+            val width = params.width
+            val screenW = resources.displayMetrics.widthPixels
+            val homeX = params.x
+            val right = homeX + width / 2 > screenW / 2
+            val hideX = if (right) screenW - (width * 0.52f).toInt() else -(width * 0.48f).toInt()
+            val backX = if (right) screenW - width else 0
+            try {
+                enterActivity(HikariActivity.WAIT, manual = false)
+                holdPose("walk", 20_000L)
+                sendToCharacter("window.setFacing", if (right) "70" else "-70")
+                slideTo(params, hideX)
+                sendToCharacter("window.setPeek", if (right) "16" else "-16")
+                sendToCharacter("window.setFacing", if (right) "-40" else "40")
+                holdPose("peek", 20_000L)
+                val until = System.currentTimeMillis() + 12_000L
+                while (isActive && !prankCaught && System.currentTimeMillis() < until) delay(100L)
+                sendToCharacter("window.setPeek", "0")
+                sendToCharacter("window.setFacing", "0")
+                holdPose(if (prankCaught) "cheer" else "daydream", 4_000L)
+                slideTo(params, backX)
+                if (prankCaught) {
+                    sendToCharacter("window.hkFx", "mark")
+                    vibrate(40L)
+                    bumpInteraction(funDelta = 4, affectionDelta = 1, moodDelta = 3)
+                    showBubble(pick("BA!! Kaget nggak? Hehe~", "Ciluk... BA!!", "Ketemu deh aku~ BA!"), 3_000)
+                } else {
+                    showBubble(pick("Yah... kamu nggak nyariin aku...", "Huft, nggak ada yang nyari aku~"), 3_000)
+                }
+                delay(2_500L)
+            } finally {
+                sendToCharacter("window.setPeek", "0")
+                sendToCharacter("window.setFacing", "0")
+                expressionLockUntil = 0L
+                activityEndsAt = 0L
+            }
+        }
+    }
+
+    /** Tahan satu pose supaya tidak ditimpa aktivitas otomatis. */
+    private fun holdPose(action: String, durationMs: Long) {
+        expressionJob?.cancel()
+        val until = System.currentTimeMillis() + durationMs
+        expressionLockUntil = until
+        activityEndsAt = until
+        setExpression(action)
+    }
+
+    private suspend fun slideTo(params: WindowManager.LayoutParams, targetX: Int) {
+        val from = params.x
+        val steps = (abs(targetX - from) / dp(6).coerceAtLeast(1)).coerceIn(12, 70)
+        for (i in 1..steps) {
+            val view = characterView ?: return
+            params.x = from + (targetX - from) * i / steps
+            try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+            delay(16L)
+        }
+    }
+
     // ---------------- Lemari ----------------
 
     private fun applyWardrobe() {
@@ -2868,6 +3129,11 @@ class OverlayService : Service() {
         lastScreenPackage = ""
         debugJob?.cancel(); debugJob = null
         flingJob?.cancel(); flingJob = null
+        prankJob?.cancel(); prankJob = null
+        weatherJob?.cancel(); weatherJob = null
+        lastWeatherKind = ""
+        shownSpecial = ""
+        bubbleExtra = 0; bubbleWidth = 0; bubblePush = 0
         expressionJob?.cancel(); expressionJob = null
         stopAutoWalk()
         characterView?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }

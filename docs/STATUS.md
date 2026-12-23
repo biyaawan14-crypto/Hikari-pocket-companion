@@ -1,8 +1,18 @@
 # Status Progres
 
-Pembaruan: 2026-12-21 (suara Gadis, 8 fitur asisten, Bagikan Layar Live, tampilan minimalis)
+Pembaruan: 2026-12-23 (fitur Hikari Desktop yang cocok di HP)
 
 ## Selesai
+
+- **Fitur dari Hikari Desktop (2026-12-23, belum diuji di HP):**
+  - **Buka-buka** (`OpenParser` + `PhoneOpener`): "buka tiktok", "buka capcut dan wa", "cari X di youtube", "putar lagu X", "buka wifi". Lokal tanpa AI; kalimat yang tidak lazim lewat tag `[[BUKA: ...]]` dari AI, hanya dituruti bila User memang meminta. Hanya membuka, tidak mengirim/menghapus.
+  - **Balon teks panjang** tidak kepotong: jendela melebar sampai 250dp, tetap di dalam layar, bertahan sampai suara selesai.
+  - **Mode ngobrol:** daftar chat disembunyikan; "udahan dulu ya" menutup mikrofon.
+  - **8 gaya joget**, not musik, kursi gaming saat menonton (mesin 3D sama dengan versi PC).
+  - **Cuaca** (`WeatherClient`, Open-Meteo): kota dari Pengaturan atau "kotaku Bandung"; hanya nama kota yang dikirim; payung/kipas tampil 1 menit saat cuaca berubah.
+  - **Hari spesial** (`SpecialDays`): tahun baru, 17 Agustus, Ramadan, Lebaran, topi tidur malam.
+  - **Usil ciluk ba** di tepi layar (mati/kadang/sering), **ajak istirahat** tiap 1 jam layar menyala, **joget saat ada musik** (default mati).
+  - **Ingatan otomatis:** AI boleh menyimpan fakta lewat `[[INGAT: ...]]`; filter PIN/password tetap berlaku.
 
 - **Pembaruan besar 2026-12-21 (belum diuji di HP):**
   - **Suara Gadis:** `VoiceEngine` memakai Edge TTS `id-ID-GadisNeural` lewat `~/ai-agent/hikari-tts.sh` (`EdgeTtsClient`, cache MP3 8 MB, potongan ≤120 huruf, prefetch). Preset Imut/Ceria/Lembut/Normal + nada tambahan; `SpeechText` membersihkan emoji/URL/singkatan sebelum dibacakan. Jatuh ke TTS Android (hanya suara Indonesia) bila Termux/internet gagal. Persona AI dibuat lebih imut & enak diucapkan.

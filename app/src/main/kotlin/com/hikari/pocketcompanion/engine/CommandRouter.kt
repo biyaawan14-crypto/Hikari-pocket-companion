@@ -105,7 +105,7 @@ class CommandRouter {
             hits(lower, "minum", "haus", "drink") -> HikariActivity.DRINK
             hits(lower, "tidur", "istirahat", "zzz", "sleep", "ngantuk banget") -> HikariActivity.SLEEP
             hits(lower, "main", "play", "games", "bermain") -> HikariActivity.PLAY
-            hits(lower, "nari", "tari", "dance", "menari") -> HikariActivity.DANCE
+            hits(lower, "nari", "tari", "dance", "menari", "joget", "gaya lain") -> HikariActivity.DANCE
             hits(lower, "baca", "bukuin", "read", "membaca") -> HikariActivity.READ
             hits(lower, "jalan", "walk", "jelajah", "berjalan") -> HikariActivity.WALK
             hits(lower, "duduk", "sit", "duduk dulu") -> HikariActivity.SIT

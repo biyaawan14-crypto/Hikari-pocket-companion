@@ -5,6 +5,8 @@ import com.hikari.pocketcompanion.data.ChatLog
 import com.hikari.pocketcompanion.data.ReminderParser
 import com.hikari.pocketcompanion.data.ReminderStore
 import com.hikari.pocketcompanion.data.UserMemory
+import com.hikari.pocketcompanion.data.WeatherClient
+import com.hikari.pocketcompanion.util.OverlayPrefs
 
 /**
  * Perintah "asisten" lokal (offline, tidak dikirim ke AI):
@@ -22,6 +24,8 @@ object AssistantRouter {
     const val INTENT_LIVE_PAUSE = "live_pause"
     const val INTENT_LIVE_RESUME = "live_resume"
     const val INTENT_CHAT_CLEARED = "chat_cleared"
+    const val INTENT_WEATHER = "weather"
+    const val INTENT_PRANK = "prank"
 
     data class Result(val intent: String, val reply: String, val expression: String = "talk")
 
@@ -42,6 +46,9 @@ object AssistantRouter {
         Regex("\\bhobi(?:ku|\\s+aku)\\s+(?:itu\\s+|adalah\\s+)?(.{2,60})", RegexOption.IGNORE_CASE),
         Regex("\\bulang\\s+tahun(?:ku|\\s+aku)\\s+(?:itu\\s+|tanggal\\s+)?(.{2,40})", RegexOption.IGNORE_CASE)
     )
+
+    private val CITY = Regex("^(?:hikari[,\\s]+)?(?:(?:ganti|atur|set)\\s+)?kota(?:ku|\\s+aku|\\s+cuaca)\\s+(?:di\\s+|ke\\s+|jadi\\s+|itu\\s+)?([a-zA-Z][a-zA-Z .'-]{2,40})$", RegexOption.IGNORE_CASE)
+    private val WEATHER_ASK = Regex("(gimana|bagaimana|sekarang|hari ini|di luar|lagi apa|panas|hujan|\\?)", RegexOption.IGNORE_CASE)
 
     fun route(context: Context, text: String, now: Long = System.currentTimeMillis()): Result? {
         val raw = text.trim()
@@ -122,6 +129,31 @@ object AssistantRouter {
                 }
             }
         }
+
+        // --- Cuaca & usil ---
+        CITY.find(raw.trimEnd('.', '!', '~', ' '))?.let { m ->
+            val city = m.groupValues[1].trim()
+            OverlayPrefs.setWeatherCity(context, city)
+            return Result(INTENT_WEATHER, "Oke, aku pantau cuaca $city ya~", "happy")
+        }
+        if (Regex("\\bcuaca\\b").containsMatchIn(lower) && (lower.length < 16 || WEATHER_ASK.containsMatchIn(lower))) {
+            val w = WeatherClient.current
+            val reply = when {
+                OverlayPrefs.getWeatherCity(context).isBlank() -> "Kotamu di mana? Bilang aja \"kotaku Bandung\", nanti aku pantau cuacanya~"
+                w == null -> "Aku belum dapat info cuacanya, coba tanya lagi sebentar lagi ya~"
+                else -> "Di ${w.city} sekarang ${w.label}, ${w.temp} derajat" + when (w.kind) {
+                    "rain", "storm" -> ". Jangan lupa payung ya~"
+                    "hot" -> ". Banyak minum ya~"
+                    else -> "~"
+                }
+            }
+            return Result(INTENT_WEATHER, reply, "talk")
+        }
+        if (has(lower, "jangan usil", "berhenti usil", "stop usil")) {
+            OverlayPrefs.setPrankMode(context, OverlayPrefs.PRANK_OFF)
+            return Result(INTENT_WEATHER, "Hehe, oke, aku nggak usil lagi~", "happy")
+        }
+        if (has(lower, "usilin aku", "usil dong", "cilukba")) return Result(INTENT_PRANK, "Hihi~ awas ya!", "happy")
 
         // --- Riwayat chat ---
         if (has(lower, "hapus riwayat chat", "hapus chat", "bersihkan chat")) {

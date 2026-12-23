@@ -60,6 +60,13 @@
       ...sym(['leg', 'x', -42], ['knee', 'x', 70]),
       ['armR', 'z', 40], ['armR', 'x', -70], ['elbowR', 'x', -80], ['elbowR', 'y', 40],
       ['armL', 'z', -62], ['armL', 'x', -36], ['elbowL', 'x', -46]],
+    // Duduk di kursi gaming menghadap monitor (nonton), tangan ke arah keyboard.
+    perch: [['spine', 'x', 2],
+      ...sym(['leg', 'x', -82], ['knee', 'x', 70], ['ankle', 'x', 10],
+        ['arm', 'z', -40], ['arm', 'x', -14], ['elbow', 'x', -20])],
+    watchSit: [['spine', 'x', 4], ['head', 'x', -4],
+      ...sym(['leg', 'x', -84], ['knee', 'x', 80], ['ankle', 'x', -6],
+        ['arm', 'z', -54], ['arm', 'x', -24], ['elbow', 'x', -48])],
     // Jongkok sambil memeluk lutut (dipakai saat nonton, rig diputar membelakangi kamera).
     crouch: [['spine', 'x', 24], ['head', 'x', -6],
       ...sym(['leg', 'x', -118], ['knee', 'x', 138], ['ankle', 'x', -22],
@@ -89,6 +96,7 @@
     drink: { pose: 'drink', props: ['cup'], dyn: 'drink' },
     sleep: { seq: 'sleep' },
     sleepy: { pose: 'stand', dyn: 'sleepy', lids: 0.55 },
+    peek: { pose: 'stand', dyn: 'peek', face: 'happy' },
     play: { pose: 'armsUp', dyn: 'cheer', face: 'happy' },
     cheer: { pose: 'armsUp', dyn: 'cheer', face: 'happy' },
     dance: { pose: 'stand', dyn: 'dance', face: 'happy' },
@@ -110,7 +118,9 @@
     lookaround: { pose: 'stand', dyn: 'lookaround' },
     daydream: { pose: 'daydream', lids: 0.35, dyn: 'sway' },
     blink: { pose: 'stand', blinkNow: true },
-    watch: { seq: 'watch' }
+    watch: { seq: 'watch' },
+    // Duduk di tepi atas jendela, kaki menggantung & bergoyang.
+    perch: { pose: 'perch', rig: 'perch', dyn: 'perch', face: 'happy' }
   };
   const ALIASES = { wake_up: 'wakeup', look_around: 'lookaround', thinking: 'think', talking: 'talk' };
 
@@ -128,7 +138,7 @@
   let renderer;
   try {
     renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power',
-      preserveDrawingBuffer: !!window.HIKARI_LAB });
+      preserveDrawingBuffer: !!(window.HIKARI_LAB || window.HIKARI_PICK) });
   } catch (e) {
     reportError('WebGL tidak tersedia di WebView (' + (e && e.message) + ')');
     return;
@@ -292,6 +302,44 @@
     const mattress = box(1.75, 0.07, 0.72, mat(0xa9b8ee, 0.9)); mattress.position.y = 0.035; futon.add(mattress);
     const trim = box(1.77, 0.02, 0.74, mat(0xf2a3b8, 0.9)); trim.position.y = 0.01; futon.add(trim);
     props.futon = futon;
+    // Kursi gaming putih (pose nonton). Disusun menghadap +z lalu diputar.
+    const white = mat(0xf2f2f0, 0.45), grey = mat(0x3a3d44, 0.6), black = mat(0x1b1c20, 0.5);
+    const station = new T.Group();
+    const gchair = new T.Group();
+    const seatG = box(0.52, 0.08, 0.5, white); seatG.position.y = 0.44; gchair.add(seatG);
+    const cushion = box(0.42, 0.03, 0.4, grey); cushion.position.y = 0.49; gchair.add(cushion);
+    const backG = box(0.5, 0.78, 0.07, white); backG.position.set(0, 0.88, -0.26); backG.rotation.x = -0.12; gchair.add(backG);
+    const mesh = box(0.36, 0.6, 0.02, grey); mesh.position.set(0, 0.86, -0.22); mesh.rotation.x = -0.12; gchair.add(mesh);
+    const headG = box(0.34, 0.14, 0.09, white); headG.position.set(0, 1.36, -0.32); headG.rotation.x = -0.12; gchair.add(headG);
+    for (const x of [-0.3, 0.3]) {
+      const post = box(0.04, 0.18, 0.04, black); post.position.set(x, 0.55, -0.02); gchair.add(post);
+      const arm = box(0.08, 0.035, 0.3, white); arm.position.set(x, 0.65, 0.0); gchair.add(arm);
+    }
+    const lift = cyl(0.03, 0.03, 0.3, black); lift.position.y = 0.25; gchair.add(lift);
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5;
+      const spoke = box(0.04, 0.03, 0.32, white); spoke.position.set(Math.sin(a) * 0.15, 0.07, Math.cos(a) * 0.15); spoke.rotation.y = a; gchair.add(spoke);
+      const wheel = new T.Mesh(new T.SphereGeometry(0.03, 10, 8), black); wheel.position.set(Math.sin(a) * 0.3, 0.03, Math.cos(a) * 0.3); gchair.add(wheel);
+    }
+    station.add(gchair);
+    const desk = new T.Group();
+    const dtop = box(1.25, 0.04, 0.55, white); dtop.position.y = 0.74; desk.add(dtop);
+    for (const x of [-0.58, 0.58]) { const dl = box(0.04, 0.72, 0.5, white); dl.position.set(x, 0.36, 0); desk.add(dl); }
+    const shelf = box(1.2, 0.03, 0.5, white); shelf.position.y = 0.5; desk.add(shelf);
+    const kb = box(0.46, 0.022, 0.15, grey); kb.position.set(-0.05, 0.775, -0.12); desk.add(kb);
+    const rgb = box(0.46, 0.006, 0.01, new T.MeshBasicMaterial({ color: 0x7dffb0 })); rgb.position.set(-0.05, 0.77, -0.04); desk.add(rgb);
+    const stand = box(0.05, 0.22, 0.05, black); stand.position.set(-0.05, 0.87, 0.14); desk.add(stand);
+    const foot = box(0.2, 0.015, 0.14, black); foot.position.set(-0.05, 0.765, 0.14); desk.add(foot);
+    const panel = box(0.7, 0.42, 0.03, black); panel.position.set(-0.05, 1.18, 0.15); desk.add(panel);
+    const screenMat = new T.MeshBasicMaterial({ color: 0x9fdcff });
+    const screenM = box(0.66, 0.38, 0.005, screenMat); screenM.position.set(-0.05, 1.18, 0.133); desk.add(screenM);
+    const pc = box(0.2, 0.42, 0.42, black); pc.position.set(0.42, 0.98, 0.05); desk.add(pc);
+    const fan = new T.Mesh(new T.TorusGeometry(0.06, 0.008, 8, 24), new T.MeshBasicMaterial({ color: 0xc58cff }));
+    fan.position.set(0.31, 1.02, 0.05); fan.rotation.y = Math.PI / 2; desk.add(fan);
+    desk.position.set(0, 0, 0.62);   // meja & monitor tidak dipasang (user: pose nonton tanpa meja/monitor)
+    station.rotation.y = WATCH_YAW * Math.PI / 180;
+    props.station = station;
+    props.station.userData.screen = screenMat;
     for (const k in props) { props[k].visible = false; props[k].userData.show = 0; propRoot.add(props[k]); }
   }
   function setProps(list) {
@@ -316,17 +364,23 @@
   let blink = 0, nextBlinkAt = 0, blinkPhase = -1;
   let look = { x: 0, y: 0 }, lookTarget = { x: 0, y: 0 }, lookUntil = 0, nextGlanceAt = 0;
   let oneShot = null;     // {name, until, back}
+  let facingNow = 0, facingTarget = 0;
+  let beatPulse = 0, beatBpm = 0, beatPhase = 0;
+  let peekLean = 0, peekShift = 0;   // ketukan musik dari analisis suara sistem  // putar badan (derajat), mis. saat jalan ke samping
   let seq = null;         // langkah urutan (tidur / nonton)
   let shot = { cy: 0.88, dist: 3.6 }, shotNow = { cy: 0.88, dist: 3.6 };
 
+  const WATCH_YAW = 134;   // nonton: serong ke samping (sebagian wajah terlihat), seperti foto referensi
   const RIG = {
     stand: { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 },
     sit: { px: 0, py: -0.36, pz: 0.02, rx: 0, ry: 0, rz: 0 },
     lie: { px: 0.86, py: 0.29, pz: 0.05, rx: 0, ry: 0, rz: 90 },
     squat: { px: 0, py: -0.3, pz: 0, rx: 0, ry: 0, rz: 0 },
-    crouchBack: { px: 0, py: -0.42, pz: 0, rx: 0, ry: 180, rz: 0 }
+    crouchBack: { px: 0, py: -0.42, pz: 0, rx: 0, ry: 180, rz: 0 },
+    perch: { px: 0, py: -0.36, pz: 0.02, rx: 0, ry: 0, rz: 0 },
+    sitBack: { px: 0, py: -0.33, pz: 0, rx: 0, ry: WATCH_YAW, rz: 0 }
   };
-  const SHOTS = { stand: { cy: 0.88, dist: 3.6 }, sit: { cy: 0.72, dist: 3.3 }, lie: { cy: 0.36, dist: 4.5 }, crouch: { cy: 0.62, dist: 3.4 } };
+  const SHOTS = { stand: { cy: 0.88, dist: 3.6 }, sit: { cy: 0.72, dist: 3.3 }, lie: { cy: 0.36, dist: 4.5 }, crouch: { cy: 0.62, dist: 3.4 }, watch: { cy: 0.78, dist: 3.6 } };
 
   function goPose(name, rate) {
     target = poseOf(name);
@@ -364,8 +418,8 @@
   function startWatch() {
     faceName = 'happy';
     seq = { kind: 'watch', step: 0 };
-    goPose('stand', 5); goRig('stand'); setProps([]);
-    shot = SHOTS.stand;
+    goPose('watchSit', 3.5); goRig('sitBack'); setProps(['station']);
+    shot = SHOTS.watch;
   }
   function updateSeq() {
     if (!seq) return;
@@ -377,13 +431,96 @@
         props.pillow.userData.place = 'bed'; setProps(['pillow', 'futon']);
       } else if (seq.step === 2 && t > 3.6) { seq.step = 3; }
     } else if (seq.kind === 'watch') {
-      if (seq.step === 0 && t > 0.2) { seq.step = 1; rigTarget = Object.assign({}, RIG.stand, { ry: 180 }); }
-      else if (seq.step === 1 && t > 1.3) { seq.step = 2; goPose('crouch', 3.5); goRig('crouchBack'); shot = SHOTS.crouch; nextGlanceAt = clock + 5; }
+      if (seq.step === 0 && t > 1.2) { seq.step = 2; nextGlanceAt = clock + 5; }
     }
   }
 
   // ---- Gerak tambahan per frame (sumbu dunia, dalam derajat) ----
   function addRot(list, k, axis, deg) { list.push([k, axis, deg]); }
+  // ---- Joget: beberapa gaya, ganti tiap 8 ketukan dengan transisi halus ----
+  // Konvensi tambahan rotasi: armL z + = naik, armR z - = naik; arm x - = ke depan; elbow x - = menekuk;
+  // knee x + = menekuk; leg x - = paha ke depan; spine/chest x + = condong ke depan.
+  const DANCE_STYLES = ['sway', 'clap', 'disco', 'sidestep', 'concert', 'hiphop', 'spin', 'kawaii'];
+  let danceStyle = 0, dancePrev = 0, danceBlend = 1, danceBeatLast = -1, danceBeats = 0, danceDefT = 0;
+  function pickDance(i) {
+    dancePrev = danceStyle;
+    if (i === undefined) { do { i = Math.floor(Math.random() * DANCE_STYLES.length); } while (i === danceStyle); }
+    danceStyle = ((i % DANCE_STYLES.length) + DANCE_STYLES.length) % DANCE_STYLES.length;
+    danceBlend = 0; danceBeats = 0;
+  }
+  function danceMoves(style, P, w, beatInBar, extra, r) {
+    const s = Math.sin, c = Math.cos;
+    const B = P * 2;                                   // satu siklus = satu ketukan
+    const bob = (1 - c(B)) / 2 * 0.8 + beatPulse * 0.5; // turun-naik di tiap ketukan
+    const add = (k, ax, d) => addRot(extra, k, ax, d * w);
+    const knees = d => { add('kneeL', 'x', d); add('kneeR', 'x', d); add('legL', 'x', -d * 0.55); add('legR', 'x', -d * 0.55); };
+    switch (DANCE_STYLES[style]) {
+      case 'sway':
+        r.rz += s(P) * 6 * w; r.ry += s(P * 0.5) * 18 * w; r.py += Math.abs(s(P)) * 0.03 * w;
+        add('armL', 'z', 14 + s(P) * 14); add('armR', 'z', -14 + s(P) * 14);
+        add('elbowL', 'x', -30); add('elbowR', 'x', -30); add('head', 'z', s(P) * 8); break;
+      case 'clap': {
+        const open = (1 + c(B)) / 2;                    // tangan bertemu tepat di ketukan
+        knees(18 * bob); r.py -= 0.022 * bob * w;
+        add('armL', 'x', -42); add('armR', 'x', -42); add('elbowL', 'x', -32); add('elbowR', 'x', -32);
+        add('armL', 'z', 12 + open * 20); add('armR', 'z', -12 - open * 20);
+        add('head', 'x', 6 * bob); add('head', 'z', s(P) * 6); break;
+      }
+      case 'disco': {
+        const u = (1 + s(P)) / 2;                       // tunjuk ke atas <-> silang ke bawah
+        add('armR', 'z', -(25 + 125 * u)); add('armR', 'x', -25 * (1 - u)); add('elbowR', 'x', -8);
+        add('armL', 'z', 18); add('elbowL', 'x', -75); add('armL', 'x', -10);   // tangan kiri di pinggang
+        r.ry += s(P) * 16 * w; r.rz += s(P) * 4 * w; r.py += bob * 0.02 * w;
+        add('head', 'z', -9 * u); add('head', 'y', -12 * u); knees(8 * bob); break;
+      }
+      case 'sidestep': {
+        r.px += s(P) * 0.07 * w; r.rz -= s(P) * 4 * w; r.py -= bob * 0.015 * w;
+        add('legL', 'z', 9 * Math.max(0, s(P))); add('legR', 'z', -9 * Math.max(0, -s(P)));
+        knees(10 * bob);
+        add('armL', 'x', -22 * s(P)); add('armR', 'x', 22 * s(P)); add('elbowL', 'x', -40); add('elbowR', 'x', -40);
+        add('head', 'z', s(P) * 7); break;
+      }
+      case 'concert':                                    // dua tangan di atas, goyang kiri-kanan
+        add('armL', 'z', 128 + s(P) * 16); add('armR', 'z', -128 + s(P) * 16);
+        add('elbowL', 'z', -15); add('elbowR', 'z', 15);
+        r.rz += s(P) * 8 * w; r.py += bob * 0.025 * w; add('head', 'z', s(P) * 9); add('head', 'x', -6); break;
+      case 'hiphop':
+        add('chest', 'x', 10 * bob); add('head', 'x', 14 * bob); knees(24 * bob); r.py -= 0.03 * bob * w;
+        add('elbowL', 'x', -95); add('elbowR', 'x', -95);
+        add('armL', 'x', -25 * s(P)); add('armR', 'x', 25 * s(P)); add('armL', 'z', 12); add('armR', 'z', -12);
+        r.ry += s(P) * 12 * w; break;
+      case 'spin': {
+        // 2 ketukan pertama tiap 8 ketukan: berputar satu putaran penuh; sisanya lompat kecil tangan terbuka.
+        const k = Math.min(1, Math.max(0, beatInBar / 2));
+        const e = k < 1 ? k * k * (3 - 2 * k) : 1;
+        r.ry += (beatInBar < 2 ? e * 360 : 0) * w;
+        add('armL', 'z', 45 + (beatInBar < 2 ? 25 : 0)); add('armR', 'z', -45 - (beatInBar < 2 ? 25 : 0));
+        r.py += (beatInBar < 2 ? 0.03 : Math.max(0, s(B / 2)) * 0.06) * w; add('head', 'z', s(P) * 6); break;
+      }
+      case 'kawaii':                                     // tangan di pipi, kepala miring kiri-kanan
+        add('armL', 'x', -62); add('armR', 'x', -62); add('armL', 'z', 22); add('armR', 'z', -22);
+        add('elbowL', 'x', -125); add('elbowR', 'x', -125);
+        add('head', 'z', s(P) * 13); r.rz += s(P) * 5 * w; r.py += bob * 0.025 * w; r.ry += s(P * 0.5) * 10 * w; break;
+    }
+  }
+  function danceDyn(t, dt, extra, r) {
+    let P;
+    if (beatBpm) P = beatPhase; else { danceDefT += dt; P = danceDefT * 2 * Math.PI * 1.1; }
+    const beatNo = Math.floor(P / Math.PI);
+    if (beatNo !== danceBeatLast) {
+      if (danceBeatLast >= 0) danceBeats++;
+      danceBeatLast = beatNo;
+      if (danceBeats >= 16 && danceBlend >= 1) pickDance();   // ganti gaya tiap 16 ketukan
+    }
+    const beatInBar = (danceBeats % 8) + (P / Math.PI - beatNo);
+    danceBlend = Math.min(1, danceBlend + dt / 0.45);
+    const w = danceBlend * danceBlend * (3 - 2 * danceBlend);
+    if (w < 1) danceMoves(dancePrev, P, 1 - w, beatInBar, extra, r);
+    danceMoves(danceStyle, P, w, beatInBar, extra, r);
+  }
+  window.danceStyle = function (i) { pickDance(typeof i === 'string' ? DANCE_STYLES.indexOf(i) : i); return DANCE_STYLES[danceStyle]; };
+  window.DANCE_STYLES = DANCE_STYLES;
+
   function dynamics(t, dt, extra, rigAdd) {
     const at = clock - actionStart;
     const breath = Math.sin(t * 2 * Math.PI / (action === 'sleep' ? 4.6 : 3.4));
@@ -412,13 +549,7 @@
       case 'drink': { const up = 0.5 + 0.5 * s(at * 1.6); addRot(extra, 'elbowR', 'x', -up * 10); addRot(extra, 'head', 'x', -up * 8); break; }
       case 'read': addRot(extra, 'head', 'y', s(at * 0.7) * 8); break;
       case 'cheer': rigAdd.py += Math.abs(s(t * 7)) * 0.06; addRot(extra, 'elbowL', 'z', s(t * 7) * 10); addRot(extra, 'elbowR', 'z', -s(t * 7) * 10); break;
-      case 'dance': {
-        const p = t * 2 * Math.PI * 1.1;
-        rigAdd.rz += s(p) * 6; rigAdd.ry += s(p * 0.5) * 18; rigAdd.py += Math.abs(s(p)) * 0.03;
-        addRot(extra, 'armL', 'z', 14 + s(p) * 14); addRot(extra, 'armR', 'z', -14 + s(p) * 14);
-        addRot(extra, 'elbowL', 'x', -30); addRot(extra, 'elbowR', 'x', -30);
-        addRot(extra, 'head', 'z', s(p) * 8); break;
-      }
+      case 'dance': danceDyn(t, dt, extra, rigAdd); break;
       case 'sing': rigAdd.rz += s(t * 2.2) * 3; addRot(extra, 'head', 'z', s(t * 2.2) * 7); jawTarget = 0.35 + 0.3 * Math.abs(s(t * 5)); break;
       case 'wave': addRot(extra, 'elbowR', 'z', s(t * 9) * 22); addRot(extra, 'head', 'z', 6); break;
       case 'clean': rigAdd.ry += s(t * 3) * 14; addRot(extra, 'armL', 'y', s(t * 6) * 14); addRot(extra, 'armR', 'y', s(t * 6) * 14); break;
@@ -432,6 +563,17 @@
       case 'jump': { const p = (at % 1.1) / 1.1; rigAdd.py += Math.max(0, s(p * Math.PI)) * 0.22; break; }
       case 'bounce': rigAdd.py += Math.abs(s(t * 5)) * 0.03; addRot(extra, 'head', 'z', s(t * 2.5) * 6); break;
       case 'hop': if (at < 0.4) rigAdd.py += s(at / 0.4 * Math.PI) * 0.08; break;
+      case 'perch': {
+        const k = s(t * 2.4);
+        addRot(extra, 'kneeL', 'x', k * 16); addRot(extra, 'kneeR', 'x', -k * 16);
+        addRot(extra, 'head', 'z', s(t * 0.9) * 4); break;
+      }
+      case 'peek': {   // mengintip dari balik tepi: badan miring ke arah layar, kepala goyang pelan
+        rigAdd.rz += peekLean + s(t * 2.2) * 2; rigAdd.px += peekShift;
+        addRot(extra, 'head', 'z', peekLean * 0.7 + s(t * 2.2) * 4);
+        addRot(extra, 'armL', 'z', 20); addRot(extra, 'armR', 'z', -20); addRot(extra, 'elbowL', 'x', -60); addRot(extra, 'elbowR', 'x', -60);
+        break;
+      }
       case 'sway': rigAdd.rz += s(t * 1.3) * 3; addRot(extra, 'head', 'z', s(t * 1.3) * 6); break;
       case 'stretch': addRot(extra, 'chest', 'x', -6 - s(at * 2) * 4); if (at < 1.6) jawTarget = 0.8; break;
       case 'sleepy': addRot(extra, 'head', 'x', 12 + s(t * 0.9) * 8); addRot(extra, 'head', 'z', s(t * 0.45) * 6); if ((t % 7) < 1.2) jawTarget = 0.9; break;
@@ -442,7 +584,7 @@
     // Nonton: sesekali menoleh ke User (juga saat Hikari bicara).
     if (seq && seq.kind === 'watch' && seq.step >= 2) {
       if (talking || clock < seq.glanceUntil) {
-        addRot(extra, 'spine', 'y', 16); addRot(extra, 'head', 'y', 58);
+        addRot(extra, 'spine', 'y', -18); addRot(extra, 'head', 'y', -60);  // menoleh ke arah kamera (pengguna)
       } else if (clock > nextGlanceAt) {
         seq.glanceUntil = clock + 2.2; nextGlanceAt = clock + 9 + Math.random() * 8;
       } else {
@@ -564,6 +706,7 @@
   }
 
   // ---- Lingkaran animasi ----
+  let roomNow = 1, roomTarget = 1;
   let clock = 0, lastTs = 0, running = true, frameCount = 0;
   function step(dt) {
     clock += dt;
@@ -586,6 +729,10 @@
     const rigAdd = { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 };
     const extra = [];
     dynamics(clock, dt, extra, rigAdd);
+    facingNow += (facingTarget - facingNow) * (1 - Math.exp(-dt * 6));
+    beatPulse *= Math.exp(-dt * 7);
+    if (beatBpm) beatPhase += dt * 2 * Math.PI * (beatBpm / 60) / 2;   // satu ayunan badan = dua ketukan
+    rigAdd.ry += facingNow;
     rig.position.set(rigNow.px + rigAdd.px, rigNow.py + rigAdd.py, rigNow.pz + rigAdd.pz);
     rig.rotation.set((rigNow.rx + rigAdd.rx) * DEG, (rigNow.ry + rigAdd.ry) * DEG, (rigNow.rz + rigAdd.rz) * DEG, 'YXZ');
     rig.updateMatrixWorld(true);
@@ -604,8 +751,11 @@
     shotNow.cy += (shot.cy - shotNow.cy) * kc; shotNow.dist += (shot.dist - shotNow.dist) * kc;
     const fitW = Math.max(1, 0.82 / camera.aspect);
     const dist = shotNow.dist * (camera.aspect < 0.7 ? fitW * 0.85 : 1);
-    camera.position.set(0, shotNow.cy + 0.08, dist);
-    camera.lookAt(0, shotNow.cy, 0);
+    // Ruang kosong di atas kepala (payung, topi): mundur sedikit, kaki tetap di tempat.
+    roomNow += (roomTarget - roomNow) * kc;
+    const camY = shotNow.cy / roomNow;
+    camera.position.set(0, camY + 0.08, dist / roomNow);
+    camera.lookAt(0, camY, 0);
     updateOverlays();
   }
   function loop(ts) {
@@ -672,14 +822,45 @@
     lookTarget = { x: (Number(x) - 0.5) * 1.6, y: (0.5 - Number(y)) * 1.2 };
     lookUntil = clock + 2.2;
     if (seq) return; // sedang tidur / nonton: cukup menoleh
-    const map = { tap: 'happy', double: 'cheer', long: 'hug', swipe: 'surprised', tickle: 'surprised' };
+    const map = { tap: 'happy', double: 'cheer', long: 'hug', swipe: 'surprised', tickle: 'cheer', pet: 'happy', grab: 'surprised', dizzy: 'sad' };
     const name = map[tt] || 'happy';
     const back = { name: action };
     const def = ACTIONS[name];
-    oneShot = { dyn: def.dyn, until: clock + (tt === 'long' ? 2.6 : 1.6), back };
-    faceName = def.face || 'happy';
+    const dur = { long: 2.6, pet: 2.4, tickle: 2.2, dizzy: 3.2, grab: 0.8 }[tt] || 1.6;
+    oneShot = { dyn: def.dyn, until: clock + dur, back };
+    faceName = tt === 'pet' ? 'shy' : (tt === 'grab' ? 'surprised' : (def.face || 'happy'));
     goPose(def.pose, 8);
   };
+  // Menoleh ke titik tertentu (x,y: -1..1 relatif kepala) selama `hold` detik. Dipakai mengikuti kursor.
+  window.lookAt = function (x, y, hold) {
+    if (!ready) return;
+    lookTarget = { x: Math.max(-1.3, Math.min(1.3, Number(x) || 0)), y: Math.max(-1, Math.min(1, Number(y) || 0)) };
+    lookUntil = clock + (Number(hold) || 0.4);
+    nextGlanceAt = clock + 3;
+  };
+  // Titik tulang di layar (piksel CSS relatif kanvas) untuk efek 2D: 'head' (atas kepala), 'face', 'chest', 'feet'.
+  const _v = new T.Vector3();
+  window.getAnchor = function (name) {
+    if (!ready) return null;
+    const el = renderer.domElement;
+    const w = el.clientWidth, h = el.clientHeight;
+    const pick = { head: 'head', face: 'head', chest: 'chest', feet: 'ankleL', hips: 'center' }[name] || 'head';
+    const b = bones[pick];
+    if (!b) return null;
+    b.getWorldPosition(_v);
+    if (name === 'head') _v.y += 0.16;
+    if (name === 'feet') { const r = new T.Vector3(); bones.ankleR.getWorldPosition(r); _v.add(r).multiplyScalar(0.5); _v.y -= 0.05; }
+    _v.project(camera);
+    return { x: (_v.x + 1) / 2 * w, y: (1 - _v.y) / 2 * h, scale: h / 320 };
+  };
+  window.setPeek = function (leanDeg, shift) { peekLean = Number(leanDeg) || 0; peekShift = Number(shift) || 0; };
+  window.beat = function (strength, bpm) {
+    beatPulse = Math.max(beatPulse, Math.min(1, Number(strength) || 0));
+    if (bpm !== undefined) beatBpm = Math.max(0, Math.min(200, Number(bpm) || 0));
+  };
+  window.setHeadroom = function (scale) { roomTarget = Math.max(0.6, Math.min(1, Number(scale) || 1)); };
+  window.setFacing = function (deg) { facingTarget = Math.max(-120, Math.min(120, Number(deg) || 0)); };
+  window.isBusyPose = function () { return !!seq || !!oneShot; };
   window.setOutfit = function (filter) { wantedOutfit = filter || 'none'; applyOutfit(); };
   window.setAccessory = function (symbol) { accessory = symbol || ''; };
   window.getDiagnostics = function () {
@@ -693,7 +874,7 @@
   // ---- Muat model ----
   showStatus('Loading 3D...');
   const timeout = setTimeout(() => { if (!ready) reportError('timeout memuat model'); }, 45000);
-  new window.GLTFLoader().load('hikari.glb', gltf => {
+  new window.GLTFLoader().load(window.HIKARI_MODEL_URL || 'hikari.glb', gltf => {
     try {
       model = gltf.scene;
       gltfAnimations = gltf.animations || [];

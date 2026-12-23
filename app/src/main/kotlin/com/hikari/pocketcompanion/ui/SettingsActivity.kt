@@ -43,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
         renderBrain()
         renderMemory()
         renderLive()
+        renderFun()
         renderOther()
     }
 
@@ -207,6 +208,43 @@ class SettingsActivity : AppCompatActivity() {
                 body.postDelayed({ render() }, 400L)
             }
         }
+    }
+
+    // ---------------- Cuaca & tingkah ----------------
+    private fun renderFun() {
+        UiKit.section(body, "Cuaca & tingkah Hikari")
+        val city = OverlayPrefs.getWeatherCity(this)
+        UiKit.row(body, null, "Kota untuk cuaca: " + city.ifBlank { "belum diatur" },
+            "Hanya nama kota yang dikirim ke Open-Meteo, bukan lokasi GPS") { askCity(city) }
+        UiKit.text(body, "Usil (ciluk ba di tepi layar)", caption = true)
+        UiKit.choices(body, listOf(
+            OverlayPrefs.PRANK_OFF to "Jangan usil",
+            OverlayPrefs.PRANK_RARE to "Kadang-kadang",
+            OverlayPrefs.PRANK_OFTEN to "Sering"
+        ), OverlayPrefs.getPrankMode(this)) { OverlayPrefs.setPrankMode(this, it) }
+        UiKit.switchRow(body, "Ajak istirahat", "Diingatkan setelah layar menyala terus 1 jam",
+            OverlayPrefs.isBreakReminderEnabled(this)) { OverlayPrefs.setBreakReminderEnabled(this, it) }
+        UiKit.switchRow(body, "Joget kalau ada musik", "HP tidak bisa membedakan musik dan video, jadi Hikari juga joget saat video diputar",
+            OverlayPrefs.isMusicDanceEnabled(this)) { OverlayPrefs.setMusicDanceEnabled(this, it) }
+    }
+
+    private fun askCity(current: String) {
+        val input = android.widget.EditText(this).apply {
+            setText(current)
+            hint = "Contoh: Bandung"
+            setSingleLine()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Kota untuk cuaca")
+            .setMessage("Kosongkan untuk mematikan cuaca.")
+            .setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                OverlayPrefs.setWeatherCity(this, input.text.toString())
+                OverlayPrefs.setWeatherAsked(this)
+                render()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     // ---------------- Lainnya ----------------

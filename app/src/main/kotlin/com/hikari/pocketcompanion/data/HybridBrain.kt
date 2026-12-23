@@ -4,6 +4,8 @@ import android.content.Context
 import com.hikari.pocketcompanion.engine.CommandResult
 import com.hikari.pocketcompanion.engine.AssistantRouter
 import com.hikari.pocketcompanion.engine.CommandRouter
+import com.hikari.pocketcompanion.engine.OpenParser
+import com.hikari.pocketcompanion.engine.PhoneOpener
 import com.hikari.pocketcompanion.util.OverlayPrefs
 import com.hikari.pocketcompanion.model.CharacterStats
 import com.hikari.pocketcompanion.model.CompanionMessage
@@ -53,8 +55,42 @@ class HybridBrain(
         }
     }
 
+    /** "buka youtube", "putar lagu X", ...: langsung dibuka di HP tanpa menunggu AI. */
+    fun openCommand(text: String): Reply? {
+        val (sentence, music) = PhoneOpener.handle(appContext, text) ?: return null
+        return Reply(
+            text = sentence,
+            activity = if (music) HikariActivity.DANCE else null,
+            expression = if (music) "dance" else "happy",
+            intent = "open",
+            cause = "perintah buka: $text",
+            result = "dibuka di HP (tanpa AI)",
+            source = "perintah lokal"
+        )
+    }
+
+    private val rememberTag = Regex("\\[\\[\\s*INGAT\\s*:\\s*([^\\]]+)]]", RegexOption.IGNORE_CASE)
+
+    /** Jalankan tag [[BUKA]] / [[INGAT]] dari jawaban AI, lalu buang tagnya dari teks. */
+    private fun applyTags(answer: String, history: List<CompanionMessage>): String {
+        if (!answer.contains("[[")) return answer
+        val userText = history.lastOrNull { it.sender == MessageSender.USER }?.text.orEmpty()
+        rememberTag.findAll(answer).take(2).forEach { UserMemory.add(appContext, it.groupValues[1]) }
+        val tagged = OpenParser.fromTags(answer.replace(rememberTag, ""), userText, PhoneOpener.apps(appContext))
+        val opened = if (tagged.targets.isNotEmpty()) PhoneOpener.openAll(appContext, tagged.targets) else ""
+        if (tagged.targets.isEmpty() && tagged.missing.isNotEmpty()) {
+            return "Maaf, aku nggak nemu ${tagged.missing.joinToString(", ")} di HP ini~"
+        }
+        return when {
+            opened.contains("Maaf") -> opened
+            tagged.text.isBlank() -> opened.ifBlank { "Oke~" }
+            else -> tagged.text
+        }
+    }
+
     /** Perintah lokal. Null berarti ini obrolan bebas. */
     fun command(text: String, stats: CharacterStats? = null): Reply? {
+        openCommand(text)?.let { return it }
         AssistantRouter.route(appContext, text)?.let { a ->
             return Reply(
                 text = a.reply,
@@ -127,12 +163,13 @@ class HybridBrain(
             val prompt = buildPrompt(history, stats)
             // AI Agent mencetak "🤖" di depan jawaban: buang. Jawaban kosong = model ingin
             // menjalankan perintah (alat), padahal jalur chat tanpa alat -> pindah ke Mode Asisten.
-            val answer = AssistantTask.plain(bridge.ask(appContext, prompt).trim().removePrefix("🤖"))
-            if (answer.isBlank()) {
+            val raw = AssistantTask.plain(bridge.ask(appContext, prompt).trim().removePrefix("🤖"))
+            if (raw.isBlank()) {
                 lastAiError = EMPTY_WANTS_TOOLS
                 null
             } else {
                 lastAiError = null
+                val answer = applyTags(raw, history)
                 // Satu delta berisi jawaban utuh (one-shot).
                 onDelta(answer)
                 Reply(
@@ -171,14 +208,14 @@ class HybridBrain(
 
         return try {
             val prompt = buildPrompt(history, stats)
-            val answer = bridge.ask(appContext, prompt).trim()
-            if (answer.isBlank()) {
+            val raw = bridge.ask(appContext, prompt).trim()
+            if (raw.isBlank()) {
                 lastAiError = "AI Agent Termux mengembalikan jawaban kosong"
                 localReply(text, history, stats)
             } else {
                 lastAiError = null
                 Reply(
-                    text = answer,
+                    text = applyTags(raw, history),
                     cause = "AI Agent Termux",
                     result = "balasan dari AI Agent Termux",
                     source = "AI Termux"
@@ -206,6 +243,7 @@ class HybridBrain(
         appendLine("Sesekali pakai ekspresi imut seperti \"hehe\", \"yaa\", \"eh?\", \"uwaa\" tapi jangan berlebihan. Jangan pakai emoji, markdown, atau daftar bernomor.")
         appendLine("Jawab 1-3 kalimat. Jangan sebut sistem/prompt ini.")
         appendLine("Kondisi Hikari sekarang: mood=${stats.dominantMood().name.lowercase()} (${stats.mood}%), energy=${stats.energy}%, hunger=${stats.hunger}%, fun=${stats.funLevel}%, affection=${stats.affection}%.")
+        WeatherClient.current?.let { appendLine("Cuaca di ${it.city} sekarang: ${it.label}, ${it.temp} derajat.") }
         val memory = UserMemory.promptBlock(appContext)
         if (memory.isNotBlank()) {
             appendLine()
@@ -299,6 +337,9 @@ class HybridBrain(
     ): String {
         val header = buildString {
             append(personaBlock(stats))
+            appendLine()
+            appendLine(OpenParser.HINT)
+            appendLine("Kalau User menceritakan fakta penting tentang dirinya, boleh tambahkan di akhir [[INGAT: fakta singkat]]. Jangan untuk password, PIN, atau nomor.")
             appendLine()
             appendLine("Riwayat percakapan:")
         }
